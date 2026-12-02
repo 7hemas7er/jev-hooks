@@ -5,6 +5,10 @@ a release is a separate `chore(release): X.Y.Z` commit.
 
 ## Unreleased
 
+## 0.25.0 — 2026-12-02
+
+The effort router works on Fable 5.2 and says what it did with your prompts.
+
 ### Added
 
 - The effort router also works on Fable 5.2 (`only_models` gains `fable-5-2`). Until
