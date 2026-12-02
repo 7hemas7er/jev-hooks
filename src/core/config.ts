@@ -1283,7 +1283,7 @@ export function validateCalibration(json: unknown, file: string): Result<Calibra
 const ROUTER_FIELDS = [
   'version', 'enabled', 'timeout_ms', 'busy_after_timeout_ms', 'prompt_max_chars', 'prompt_head_chars', 'skip_prefixes',
   'only_origins', 'only_models', 'min_effort', 'max_effort', 'respect_session_effort', 'assume_session_effort',
-  'min_top_probability', 'cache_guard', 'base', 'adjust', 'explicit_depth', 'floors', 'questions',
+  'min_top_probability', 'tally_every', 'cache_guard', 'base', 'adjust', 'explicit_depth', 'floors', 'questions',
 ] as const
 const CACHE_GUARD_FIELDS = ['min_prefix_tokens', 'max_read_ratio', 'max_gap_ms', 'trips'] as const
 const MSG_STEP = `expected an integer step between -4 and 4 or a level among ${EFFORT_SCALE.map((x) => `"${x}"`).join(', ')}`
@@ -1424,6 +1424,9 @@ export function validateRouter(json: unknown, calibration: Calibration, file: st
     ? null
     : readOneOf(l, o.assume_session_effort, p('assume_session_effort'), EFFORT_SCALE)
   const minTop = readNumber(l, r('min_top_probability'), p('min_top_probability'), { min: 0, max: 1 })
+  // optional: a router.json written before the field existed stays valid, without the line
+  const tallyEvery = o.tally_every === undefined ? undefined
+    : readNumber(l, o.tally_every, p('tally_every'), { integer: true, min: 1, max: 1000 })
   const guard = readCacheGuard(l, r('cache_guard'), p('cache_guard'))
 
   // questions: the same validation as checks.json, and only type/instructions/criteria go to the backend
@@ -1515,7 +1518,8 @@ export function validateRouter(json: unknown, calibration: Calibration, file: st
   return readResult<RouterConfig>(l, {
     enabled, timeout_ms: timeout, busy_after_timeout_ms: busyAfter, prompt_max_chars: maxChars, prompt_head_chars: headChars,
     skip_prefixes: skip, only_origins: origins, only_models: models, min_effort: minE, max_effort: maxE,
-    respect_session_effort: respect, assume_session_effort: assume, min_top_probability: minTop, cache_guard: guard, base, adjust,
+    respect_session_effort: respect, assume_session_effort: assume, min_top_probability: minTop,
+    ...(tallyEvery !== undefined ? { tally_every: tallyEvery } : {}), cache_guard: guard, base, adjust,
     explicit_depth: explicit, floors, questions, taskQuestion, calibration, file,
   }, 'router.json')
 }

@@ -851,7 +851,9 @@ test('backend errors fail open: one transcript line, repeats to the debug log, a
   assert.equal(await turn(w, 'rename x to y in src/a.ts', 't6'), 'low')
   w.answer({ status: 500, text: 'Internal Server Error' })
   assert.equal(await turn(w, 'rename x to y in src/a.ts', 't7'), 'high')
-  assert.deepEqual(w.transcript().filter((l) => l.startsWith('[jev-hooks] router:')), [server, broken, server, server])
+  // the fifth prompt brings the summary line: the repeats the transcript did not show are in its count
+  assert.deepEqual(w.transcript().filter((l) => l.startsWith('[jev-hooks] router:')),
+    [server, broken, server, '[jev-hooks] router: 0 of 5 prompts lowered; failed 5', server])
   assert.equal(w.status.at(-1), undefined)
 })
 
@@ -1386,4 +1388,97 @@ test('a gating hook that fails is answered by its .catch: the action goes on as 
   assert.deepEqual(seenAgain, [prompt])
   assert.equal(w.logs.length, before)
   assert.deepEqual(w.transcript(), [])
+})
+
+// ─── The summary line ─────────────────────────────────────────────────────────
+
+const summaries = (w: FakeClaude): string[] => w.transcript().filter((l) => l.includes('prompts lowered'))
+const withRouter = (mod: (r: any) => void): WorldOptions => {
+  const mine = structuredClone(ROUTER)
+  mod(mine)
+  return { files: { [`${CONFIG}/router.json`]: JSON.stringify(mine) } }
+}
+
+test('the summary line: one every tally_every typed prompts, at the first step of the turn that completes the count', async () => {
+  const w = world()
+  assert.equal(ROUTER.tally_every, 5)
+  w.answer(reply('small_edit'))
+  assert.equal(await turn(w, 'rename a to b in src/a.ts', 't1'), 'low')
+  w.answer(leftAlone())
+  assert.equal(await turn(w, 'move the parser to its own module', 't2'), 'high')
+  w.answer(reply('feature'))
+  assert.equal(await turn(w, 'add a --json option to the list command', 't3'), 'medium')
+  // not typed prompts: a command and a notification are never sent, and not counted
+  assert.equal(await turn(w, '/compact', 't4'), 'high')
+  assert.equal(await turn(w, 'the agent is done', 't5', 'high', { origin: { kind: 'task-notification' } }), 'high')
+  w.answer(reply('question', { top: 0.2 }))
+  assert.equal(await turn(w, 'what does the cache guard do?', 't6'), 'high')
+  assert.deepEqual(summaries(w), [])
+  w.answer({ status: 500, text: 'Internal Server Error' })
+  assert.equal(await turn(w, 'rename b to c in src/a.ts', 't7'), 'high')
+  const first = '[jev-hooks] router: 2 of 5 prompts lowered (1 to low, 1 to medium); unchanged: same effort 1, uncertain 1; failed 1'
+  assert.deepEqual(summaries(w), [first])
+  // after the turn's own line, and the count starts again
+  assert.equal(w.transcript().at(-1), first)
+  for (let i = 0; i < 4; i++) {
+    w.answer(reply('small_edit'))
+    assert.equal(await turn(w, `rename c${i} to d in src/a.ts`, `u${i}`), 'low')
+  }
+  assert.deepEqual(summaries(w), [first])
+  w.answer(reply('small_edit'))
+  assert.equal(await turn(w, 'rename d to e in src/a.ts', 'u4'), 'low')
+  assert.deepEqual(summaries(w), [first, '[jev-hooks] router: 5 of 5 prompts lowered (5 to low)'])
+  assert.equal(w.transcript().at(-2), '[jev-hooks] effort high → low: small_edit 0.90: -2 → low')
+})
+
+test('the summary line counts a prompt the backend did not answer and one not sent while it was busy', async () => {
+  const w = world(withRouter((r) => { r.tally_every = 2 }))
+  const held = w.hold()
+  const p = w.submit({ text: 'rename x to y in src/a.ts' }, { start: 't1' })
+  await w.advance(ROUTER.timeout_ms)
+  await p
+  await w.step({ turnId: 't1', index: 0, effort: 'high' })
+  held.resolve(reply('small_edit'))
+  assert.equal(await turn(w, 'rename y to z in src/a.ts', 't2'), 'high')
+  assert.deepEqual(w.transcript(), [
+    '[jev-hooks] router: no answer in 1500 ms, turn left as is',
+    '[jev-hooks] router: 0 of 2 prompts lowered; not sent: busy 1; no answer 1',
+  ])
+})
+
+test('no summary line without tally_every, and none for the prompts of a model outside only_models', async () => {
+  const w = world(withRouter((r) => { delete r.tally_every }))
+  for (let i = 0; i < 6; i++) {
+    w.answer(reply('small_edit'))
+    assert.equal(await turn(w, `rename x${i} to y in src/a.ts`, `t${i}`), 'low')
+  }
+  assert.deepEqual(summaries(w), [])
+
+  const s = world(withRouter((r) => { r.tally_every = 1 }))
+  // the first prompt is classified before any step names the model: counted, unchanged
+  s.answer(reply('small_edit'))
+  await s.submit({ text: 'rename x to y in src/a.ts' }, { start: 't1' })
+  await s.step({ turnId: 't1', index: 0, effort: 'high', model: SONNET })
+  assert.deepEqual(summaries(s), ['[jev-hooks] router: 0 of 1 prompts lowered; unchanged: model 1'])
+  // the next ones are not sent, and the transcript's own records say on which model
+  for (const id of ['t2', 't3', 't4']) {
+    await s.submit({ text: 'rename y to z in src/a.ts' }, { start: id })
+    await s.step({ turnId: id, index: 0, effort: 'high', model: SONNET })
+  }
+  assert.equal(s.fetches.length, 1)
+  assert.equal(summaries(s).length, 1)
+})
+
+test('Fable 5.2 is in only_models: its turns are lowered, and its prompts keep being sent', async () => {
+  const FABLE = 'claude-fable-5-2'
+  const w = world()
+  for (const [id, text] of [['t1', 'rename x to y in src/a.ts'], ['t2', 'rename y to z in src/a.ts']]) {
+    w.answer(reply('small_edit'))
+    await w.submit({ text }, { start: id })
+    await w.step({ turnId: id, index: 0, effort: 'high', model: FABLE })
+    assert.equal(w.lastEffort(), 'low')
+    await w.step({ turnId: id, index: 1, effort: 'high', model: FABLE })
+    assert.equal(w.lastEffort(), 'low')
+  }
+  assert.equal(w.fetches.length, 2)
 })

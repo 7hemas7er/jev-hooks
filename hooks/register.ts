@@ -51,10 +51,11 @@ import type { Register } from 'claude-code'
 import { sanitize } from '../src/core/backend.ts'
 import { formatNumber } from '../src/core/numbers.ts'
 import {
-  GUARD_START, ROUTER_FILES, cacheGuard, chooseEffort, decisionLine, effectiveRouterConfig, fetchFailure, guardLine,
-  modelAllowed, parseClassification, prepareRequest, routerBackend, routerLogLine, statusLine, userConfigDir,
+  GUARD_START, ROUTER_FILES, cacheGuard, chooseEffort, decisionLine, effectiveRouterConfig, emptyRouterTally, fetchFailure, guardLine,
+  modelAllowed, parseClassification, prepareRequest, promptGate, routerBackend, routerLogLine, routerTallyLine, statusLine, tallyOutcome,
+  userConfigDir,
 } from '../src/core/router.ts'
-import type { Classification, GuardState, GuardStep, RouterContext, SessionEffort } from '../src/core/router.ts'
+import type { Classification, GuardState, GuardStep, RouterContext, RouterOutcome, SessionEffort } from '../src/core/router.ts'
 import type { AgentSpawn, AgentsConfig, Effort, Result, RouterBackend, RouterConfig } from '../src/core/types.ts'
 import {
   AGENTS_FILES, agentLine, agentRequest, agentsStatus, agentTimeoutMs, chooseModel, effectiveAgentsConfig, emptyTally, ownTask, spawnSkip,
@@ -676,6 +677,10 @@ export const register: Register = (on, options) => {
   let applied: { turnId: string; before?: SessionEffort; after?: Effort } | null = null
   let guard: GuardState = GUARD_START
   let lastProblem = ''
+  // What the router did with the typed prompts since its last summary line: a prompt
+  // not sent or not answered is counted in prompt.submit, a classified one at its turn's
+  // first step, where the line is written once tally_every prompts are in.
+  const routerTally = emptyRouterTally()
 
   const put = (p: Pending): void => {
     pending = [...pending.filter((x) => x.text !== p.text), p].slice(-KEPT_PROMPTS)
@@ -697,7 +702,13 @@ export const register: Register = (on, options) => {
     const clearStatus = (): void => {
       if (e.turnId === undefined) $.ui.status(shown(ui, undefined))
     }
-    const problem = (line: string): void => {
+    // whether the summary line counts this prompt: one the router would send (promptGate)
+    let typed = false
+    const count = (o: RouterOutcome): void => {
+      if (typed) tallyOutcome(routerTally, o)
+    }
+    const problem = (line: string, o: RouterOutcome = { failed: true }): void => {
+      count(o)
       $.ui.log(line, { to: sink(line) })
       clearStatus()
     }
@@ -743,6 +754,7 @@ export const register: Register = (on, options) => {
         clearStatus()
         return
       }
+      typed = promptGate(c, e) === null
 
       const b = await backendFor($, options, dir)
       if (!b.ok) {
@@ -753,6 +765,7 @@ export const register: Register = (on, options) => {
       // Guardrail's mask map, only for a backend that leaves the machine (maskFileFor).
       const maskFile = await maskFileFor($, home, b.value.local)
       if (inFlight || t0 < busyUntil) {
+        count({ notSent: 'busy' })
         $.ui.log('[jev-hooks] router: backend still busy, turn left as is', { to: 'debug' })
         clearStatus()
         return
@@ -761,6 +774,8 @@ export const register: Register = (on, options) => {
       if ('skip' in prep) {
         if (prep.problem) problem(`[jev-hooks] router: ${prep.skip}`)
         else {
+          // past the gate, the one skip left is a body outside the backend's limits
+          count({ notSent: 'limits' })
           $.ui.log(`[jev-hooks] router: skipped (${prep.skip})`, { to: 'debug' })
           clearStatus()
         }
@@ -796,7 +811,7 @@ export const register: Register = (on, options) => {
       const ms = (await $.clock.now()) - t0
       if (res === null) {
         busyUntil = t0 + c.busy_after_timeout_ms
-        problem(`[jev-hooks] router: no answer in ${formatNumber(c.timeout_ms, 0)} ms, turn left as is`)
+        problem(`[jev-hooks] router: no answer in ${formatNumber(c.timeout_ms, 0)} ms, turn left as is`, { unanswered: true })
         return
       }
       const parsed = parseClassification(c, b.value, res.status, res.text)
@@ -865,9 +880,21 @@ export const register: Register = (on, options) => {
             $.ui.status(shown(ui, statusLine(c, s, ctx)))
             if (s.effort) $.ui.log(decisionLine(ctx, s))
             else $.ui.log(decisionLine(ctx, s), { to: 'debug' })
+            tallyOutcome(routerTally, s.effort ? { lowered: s.effort } : { kept: s.kept ?? 'off' })
           } else {
             applied = { turnId: e.turnId, before: e.effort, after: level }
             $.ui.status(shown(ui, undefined))
+          }
+          // The summary line, in a try of its own: a line that cannot be written must
+          // not undo the turn's change of effort, which the catch below would.
+          try {
+            const line = routerTallyLine(routerTally, cfg.tally_every)
+            if (line !== null) {
+              Object.assign(routerTally, emptyRouterTally())
+              $.ui.log(line)
+            }
+          } catch {
+            // the counts are the only thing lost
           }
         } else if (applied && applied.turnId === e.turnId && applied.after !== undefined
           && applied.after !== applied.before && e.effort === applied.before && modelAllowed(cfg, e.model)) {

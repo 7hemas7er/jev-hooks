@@ -67,6 +67,17 @@
   read the same 27,547 cached tokens in both arms, so the change of effort cost
   nothing in cache. Neither arm read the whole previous request back: a new
   `claude -p --continue` process does not rebuild the prefix byte for byte.
+  Fable 5.2 (2026-12-01, Claude Code 2.1.333): no session on it had ever changed
+  effort, so a test plugin with one `turn.step` hook set the effort of five one-word
+  turns of a single headless session, without MCP servers: the session's `high` twice,
+  then `low`, `high` again and `medium`. `system/init` reported
+  `per_turn_effort_active: true`, the transcript recorded each request at the effort
+  the hook set, and each of the three changed requests read the whole previous request
+  from the cache (26,598 of 26,602 tokens, 26,661 of 26,665, 26,677 of 26,681). The
+  same session on Opus 4.8, which has no per-turn effort, read 0 tokens at `low` and at
+  `medium`: the run can see a cleared cache. One short session, a prefix of 26,000
+  tokens; the answers' quality at a lower effort was not measured, on Fable as on the
+  other models.
 - **The beta is invisible.** The plugin cannot tell whether the per-turn-control beta
   is active. The cache guard notices a cleared cache only after the fact: two turns
   that each paid for the whole context again.

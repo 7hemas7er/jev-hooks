@@ -14,9 +14,9 @@ import { keyFromFileText } from '../../src/core/backend.ts'
 import { applyTemperature } from '../../src/core/calibration.ts'
 import { formatNumber } from '../../src/core/numbers.ts'
 import {
-  GUARD_START, ROUTER_FILES, cacheGuard, chooseEffort, clipPrompt, decisionLine, effectiveRouterConfig, fetchFailure, guardLine,
-  maxEffort, minEffort, modelAllowed, parseClassification, prepareRequest, routerBackend, routerLogLine, shiftEffort, statusLine,
-  textRequest, userConfigDir,
+  GUARD_START, ROUTER_FILES, cacheGuard, chooseEffort, clipPrompt, decisionLine, effectiveRouterConfig, emptyRouterTally, fetchFailure,
+  guardLine, maxEffort, minEffort, modelAllowed, parseClassification, prepareRequest, promptGate, routerBackend, routerLogLine,
+  routerTallyLine, shiftEffort, statusLine, tallyOutcome, tallyPrompts, textRequest, userConfigDir,
 } from '../../src/core/router.ts'
 import { neutralize } from '../../src/core/state.ts'
 import { validateBody } from '../../src/core/systemone.ts'
@@ -401,7 +401,12 @@ test('prepareRequest: the skip reasons, in order', () => {
     [composer('/compact keep the plan'), 'starts with "/"'],
     [composer('  \n!git status'), 'starts with "!"'],
   ]
-  for (const [e, reason] of cases) assert.equal(skipOf(prepareRequest(CFG, e, LOCAL, NO_MASK, 1)), reason, JSON.stringify(e))
+  for (const [e, reason] of cases) {
+    assert.equal(skipOf(prepareRequest(CFG, e, LOCAL, NO_MASK, 1)), reason, JSON.stringify(e))
+    // the same gate tells the summary line which prompts to count
+    assert.equal(promptGate(CFG, e as never), reason, JSON.stringify(e))
+  }
+  assert.equal(promptGate(CFG, composer('rename a to b')), null)
   // every kind the engine sends is skipped unless listed, and listed ones are sent
   for (const kind of PROMPT_ORIGIN_KINDS) {
     const r = prepareRequest(CFG, { text: 'rename a to b', origin: { kind } }, LOCAL, NO_MASK, 1)
@@ -826,7 +831,7 @@ test('effort arithmetic: steps clamped to the scale, max and min', () => {
 })
 
 test('modelAllowed: a case-insensitive substring of only_models', () => {
-  for (const m of ['claude-opus-5-5', 'claude-opus-5-5[1m]', 'CLAUDE-FABLE-5-1', 'fable-5-1-20260901', 'claude-sonnet-5-5']) assert.equal(modelAllowed(CFG, m), true, m)
+  for (const m of ['claude-opus-5-5', 'claude-opus-5-5[1m]', 'CLAUDE-FABLE-5-1', 'fable-5-1-20260901', 'claude-fable-5-2', 'claude-sonnet-5-5']) assert.equal(modelAllowed(CFG, m), true, m)
   for (const m of ['claude-sonnet-5', 'claude-sonnet-4-6', 'claude-opus-5-1', 'claude-opus-4-5', '', undefined as never]) assert.equal(modelAllowed(CFG, m), false, String(m))
 })
 
@@ -880,6 +885,7 @@ const rows: Row[] = [
   ['no classification', null, { model: OPUS, effort: 'high' }, {}, undefined, /^no classification$/],
   ['a model outside only_models', cls('question'), { model: 'claude-sonnet-5', effort: 'high' }, {}, undefined, /^model claude-sonnet-5 not allowed: an effort change would clear the prompt cache$/],
   ['a Fable model', cls('question'), { model: 'claude-fable-5-1', effort: 'high' }, {}, 'low', /^question/],
+  ['Fable 5.2', cls('question'), { model: 'claude-fable-5-2', effort: 'high' }, {}, 'low', /^question/],
   ['under min_top_probability', cls('question', { p: 0.29 }), { model: OPUS, effort: 'high' }, {}, undefined, /^uncertain classification \(question 0\.29 < 0\.30\)$/],
   ['at min_top_probability', cls('question', { p: 0.3 }), { model: OPUS, effort: 'high' }, {}, 'low', /^question 0\.30: -2 → low$/],
   ['the floor question missing', cls('question', { missing: ['risky_irreversible'] }), { model: OPUS, effort: 'high' }, {}, undefined, /^incomplete classification \(missing: risky_irreversible\)$/],
@@ -1067,4 +1073,69 @@ test('the lines carry no prompt text and no key, even from a backend that echoes
     assert.doesNotMatch(line, RE_MARKER)
     assert.doesNotMatch(line, /please/)
   }
+})
+
+// ─── The summary line ─────────────────────────────────────────────────────────
+
+test('chooseEffort: a turn left as it is names the kind of its reason, a lowered one does not', () => {
+  const kinds: [Parameters<typeof chooseEffort>[0], Parameters<typeof chooseEffort>[1], Partial<typeof CFG>, string | undefined][] = [
+    [cls('question'), { model: OPUS, effort: 'high' }, {}, undefined],
+    [cls('question'), { model: OPUS, effort: 'low' }, {}, 'same effort'],
+    [cls('question', { p: 0.29 }), { model: OPUS, effort: 'high' }, {}, 'uncertain'],
+    [cls('question', { missing: ['risky_irreversible'] }), { model: OPUS, effort: 'high' }, {}, 'incomplete'],
+    [cls('question'), { model: OPUS, effort: 31999 }, {}, 'session effort'],
+    [cls('question'), { model: OPUS }, {}, 'session effort'],
+    [cls('question'), { model: OPUS, effort: 'turbo' as never }, {}, 'session effort'],
+    [cls('question'), { model: 'claude-sonnet-5', effort: 'high' }, {}, 'model'],
+    [cls('unknown_kind'), { model: OPUS, effort: 'high' }, {}, 'task kind'],
+    [cls('question'), { model: OPUS, effort: 'high' }, { enabled: false }, 'off'],
+    [null, { model: OPUS, effort: 'high' }, {}, 'off'],
+  ]
+  for (const [c, ctx, mod, kept] of kinds) {
+    const s = chooseEffort(c, ctx, { ...CFG, ...mod })
+    assert.equal(s.kept, kept, s.reason)
+    assert.equal(s.effort === undefined, kept !== undefined, s.reason)
+  }
+})
+
+test('routerTallyLine: nothing before tally_every prompts, then counts and fixed words only', () => {
+  const t = emptyRouterTally()
+  assert.equal(routerTallyLine(t, 1), null)
+  tallyOutcome(t, { lowered: 'medium' })
+  tallyOutcome(t, { kept: 'same effort' })
+  tallyOutcome(t, { lowered: 'high' })
+  tallyOutcome(t, { lowered: 'medium' })
+  assert.equal(tallyPrompts(t), 4)
+  assert.equal(routerTallyLine(t, 5), null)
+  // without tally_every (a router.json written before the field) there is no line
+  assert.equal(routerTallyLine(t, undefined), null)
+  for (const every of [0, -1, Number.NaN, '5' as never, null as never]) assert.equal(routerTallyLine(t, every), null, String(every))
+  tallyOutcome(t, { notSent: 'busy' })
+  assert.equal(routerTallyLine(t, 5), '[jev-hooks] router: 3 of 5 prompts lowered (2 to medium, 1 to high); unchanged: same effort 1; not sent: busy 1')
+  tallyOutcome(t, { unanswered: true })
+  tallyOutcome(t, { failed: true })
+  tallyOutcome(t, { failed: true })
+  tallyOutcome(t, { kept: 'uncertain' })
+  tallyOutcome(t, { kept: 'uncertain' })
+  tallyOutcome(t, { notSent: 'limits' })
+  assert.equal(routerTallyLine(t, 5),
+    '[jev-hooks] router: 3 of 11 prompts lowered (2 to medium, 1 to high); unchanged: uncertain 2, same effort 1; not sent: busy 1, limits 1; no answer 1; failed 2')
+
+  const none = emptyRouterTally()
+  for (let i = 0; i < 3; i++) tallyOutcome(none, { unanswered: true })
+  assert.equal(routerTallyLine(none, 3), '[jev-hooks] router: 0 of 3 prompts lowered; no answer 3')
+})
+
+test('the router tally: names like Object properties are counted as any other, and bad input changes nothing', () => {
+  const t = emptyRouterTally()
+  tallyOutcome(t, { kept: 'constructor' as never })
+  tallyOutcome(t, { kept: '__proto__' as never })
+  tallyOutcome(t, { lowered: 'toString' as never })
+  assert.equal(routerTallyLine(t, 3), '[jev-hooks] router: 1 of 3 prompts lowered (1 to toString); unchanged: __proto__ 1, constructor 1')
+  // not a name: nothing is counted, nothing throws
+  for (const bad of [null, undefined, 'x', {}, { kept: 7 }, { lowered: '' }, { kept: 'k'.repeat(41) }, { notSent: null }]) tallyOutcome(t, bad as never)
+  assert.equal(tallyPrompts(t), 3)
+  tallyOutcome(null as never, { failed: true })
+  assert.equal(tallyPrompts(null as never), 0)
+  assert.equal(routerTallyLine(null as never, 1), null)
 })

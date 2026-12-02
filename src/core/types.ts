@@ -314,6 +314,9 @@ export interface RouterConfig {
   respect_session_effort: boolean
   assume_session_effort: Effort | null
   min_top_probability: number
+  // one summary line in the transcript every this many typed prompts (routerTallyLine);
+  // absent: none
+  tally_every?: number
   cache_guard: CacheGuard | null         // null: no guard
   base: Record<string, EffortStep | 'previous'>          // keys = options of the task-kind question
   adjust: { if: RouterCondition; raise?: number; at_least?: Effort }[]   // exactly one of raise and at_least
@@ -602,7 +605,10 @@ export type SessionEffort = Effort | number
 export interface RouterContext { model: string; effort?: SessionEffort; previous?: Effort }
 
 // effort only when it differs from the session's: absent means leave the turn alone.
-export interface EffortChoice { effort?: Effort; reason: string }
+// kept: without an effort, the kind of reason the turn keeps its own, as the router's
+// summary line counts it (the reason itself carries numbers and ids).
+export type EffortKept = 'same effort' | 'uncertain' | 'incomplete' | 'session effort' | 'model' | 'task kind' | 'off'
+export interface EffortChoice { effort?: Effort; reason: string; kept?: EffortKept }
 
 // The subagent router's configuration (config/agents.json, validateAgents).
 export interface AgentsConfig {

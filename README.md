@@ -23,8 +23,8 @@ on Claude Haiku 5.5 (`config/agents.json`).
 > **Status: public preview.** The commit reviewer, the `/jev-review` and `/jev-status`
 > skills and the `jev-review` CLI work. The
 > effort router is built, opt-in and early access: it runs on Claude Code's function
-> hooks, and live runs on Claude Code 2.1.283 and 2.1.284, on Opus 5.5, Fable 5.1 and
-> Sonnet 5.5, have shown the effort it sets reaching the API request and the prompt
+> hooks, and live runs on Claude Code 2.1.283, 2.1.284 and 2.1.333, on Opus 5.5, Fable
+> 5.1, Fable 5.2 and Sonnet 5.5, have shown the effort it sets reaching the API request and the prompt
 > cache surviving the change (see [Limitations](docs/limitations.md)).
 > The GitHub Action is built: a CI job runs it on GitHub's runner on a diff, tests
 > against a fake GitHub API cover its two-phase flow, and that flow has run on real
@@ -68,7 +68,7 @@ Three question types, as in Jev:
 | Question bench and policy simulator | **works** | `bench/`, `scripts/measure-questions.ts`, `scripts/simulate-policy.ts`; see [The measured bench](docs/evaluation.md#the-measured-bench) |
 | `/jev-review` and `/jev-status` skills | **works** | Review on demand and a backend check, served by a hook so they run outside the sandbox; see [On demand](docs/how-it-works.md#on-demand-jev-review-and-jev-status) |
 | Guard on `.jev-hooks/` edits (`PreToolUse` hook on Edit and Write) | **works** | Asks before Claude edits the project's reviewer rules with its editing tools |
-| Effort router (function hook, `hooks/register.ts`) | built, opt-in, early access; checked live on Opus 5.5, Fable 5.1 and Sonnet 5.5 | Lowers the effort of a turn from observable features of your prompt, never above the session's (`config/router.json`); see [Effort router](docs/router.md#effort-router-opt-in) |
+| Effort router (function hook, `hooks/register.ts`) | built, opt-in, early access; checked live on Opus 5.5, Fable 5.1, Fable 5.2 and Sonnet 5.5 | Lowers the effort of a turn from observable features of your prompt, never above the session's (`config/router.json`); see [Effort router](docs/router.md#effort-router-opt-in) |
 | Subagent router (function hook, `hooks/register.ts`) | built, opt-in, early access; the model rewrite it relies on checked live on Claude Code 2.1.294 with a probe, the plugin itself not yet | Moves the subagents that check a claim or label against a definition to Claude Haiku 5.5, never one whose model was chosen (`config/agents.json`); see [Subagent router](docs/agents.md#subagent-router-opt-in) |
 | GitHub Action (`action.yml`) | built; run on real pull requests, a fork's included: rizzo over the tailnet, a required check from a dedicated App that a same-named job cannot imitate | Two-phase review of pull requests, safe for forks, with a `jev-review` check run; see [GitHub Action](docs/action.md#github-action) |
 

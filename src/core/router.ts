@@ -24,12 +24,12 @@ import { neutralize } from './state.ts'
 import { classifyStatus, identityOf, parseResponse, validateBody } from './systemone.ts'
 import { EFFORT_SCALE, PROMPT_ORIGIN_KINDS, errResult, okResult } from './types.ts'
 import type {
-  CacheGuard, Calibration, Classification, Effort, EffortChoice, EffortStep, Failure, GuardState, GuardStep, MaskPair, Result,
+  CacheGuard, Calibration, Classification, Effort, EffortChoice, EffortKept, EffortStep, Failure, GuardState, GuardStep, MaskPair, Result,
   RouterBackend, RouterCondition, RouterConfig, RouterContext, RouterRequest, SessionEffort, StepUsage,
 } from './types.ts'
 
 export type {
-  CacheGuard, Classification, EffortChoice, GuardState, GuardStep, RouterBackend, RouterContext, RouterRequest, SessionEffort,
+  CacheGuard, Classification, EffortChoice, EffortKept, GuardState, GuardStep, RouterBackend, RouterContext, RouterRequest, SessionEffort,
   StepUsage,
 } from './types.ts'
 
@@ -247,20 +247,28 @@ function originKind(e: unknown): string {
   return isObject(origin) && typeof origin.kind === 'string' ? origin.kind : 'unclassified'
 }
 
-// What goes to the backend for one prompt, or why nothing goes: the effort router's
-// gates (origin, empty text, skip prefixes), then textRequest.
-export function prepareRequest(cfg: RouterConfig, e: { text: string; origin?: { kind?: string } | null },
-  b: RouterBackend, maskFile: { text: string | null; error?: string }, seed: number): RouterRequest {
+// Why the router does not classify a prompt at all (its origin, an empty text, a skip
+// prefix), or null for one it would send: the prompts the summary line counts.
+export function promptGate(cfg: RouterConfig, e: { text: string; origin?: { kind?: string } | null }): string | null {
   const kind = originKind(e)
   if (!cfg.only_origins.includes(kind)) {
     const shown = (PROMPT_ORIGIN_KINDS as readonly string[]).includes(kind) ? kind : 'other'
-    return { skip: `origin "${shown}" is not classified` }
+    return `origin "${shown}" is not classified`
   }
   const text = isObject(e) && typeof e.text === 'string' ? e.text : ''
-  if (text.trim() === '') return { skip: 'empty prompt' }
+  if (text.trim() === '') return 'empty prompt'
   const lead = text.trimStart()
   const prefix = cfg.skip_prefixes.find((x) => lead.startsWith(x))
-  if (prefix !== undefined) return { skip: `starts with "${prefix}"` }
+  return prefix === undefined ? null : `starts with "${prefix}"`
+}
+
+// What goes to the backend for one prompt, or why nothing goes: the effort router's
+// gates (promptGate), then textRequest.
+export function prepareRequest(cfg: RouterConfig, e: { text: string; origin?: { kind?: string } | null },
+  b: RouterBackend, maskFile: { text: string | null; error?: string }, seed: number): RouterRequest {
+  const gate = promptGate(cfg, e)
+  if (gate !== null) return { skip: gate }
+  const text = isObject(e) && typeof e.text === 'string' ? e.text : ''
 
   return textRequest(text, b, maskFile, seed, { max: cfg.prompt_max_chars, head: cfg.prompt_head_chars }, cfg.questions)
 }
@@ -478,22 +486,22 @@ function holds(c: Classification, cond: RouterCondition): string | null {
 // reason is a one-line trace of the rules that fired, with ids from the trusted
 // configuration and the calibrated numbers.
 export function chooseEffort(c: Classification | null, ctx: RouterContext, cfg: RouterConfig): EffortChoice {
-  if (!cfg.enabled) return { reason: 'router off' }
-  if (!isObject(c)) return { reason: 'no classification' }
+  if (!cfg.enabled) return { reason: 'router off', kept: 'off' }
+  if (!isObject(c)) return { reason: 'no classification', kept: 'off' }
   const context: Partial<RouterContext> = isObject(ctx) ? ctx : {}
   const model = typeof context.model === 'string' ? context.model : ''
-  if (!modelAllowed(cfg, model)) return { reason: `model ${sanitize(model, '', 80)} not allowed: an effort change would clear the prompt cache` }
+  if (!modelAllowed(cfg, model)) return { reason: `model ${sanitize(model, '', 80)} not allowed: an effort change would clear the prompt cache`, kept: 'model' }
 
   let reference: Effort
-  if (typeof context.effort === 'number') return { reason: 'session effort is a token budget, not a level' }
+  if (typeof context.effort === 'number') return { reason: 'session effort is a token budget, not a level', kept: 'session effort' }
   if (typeof context.effort === 'string') {
-    if (!isEffort(context.effort)) return { reason: 'session effort is not a known level' }
+    if (!isEffort(context.effort)) return { reason: 'session effort is not a known level', kept: 'session effort' }
     reference = context.effort
-  } else if (cfg.assume_session_effort === null) return { reason: 'session effort not declared' }
+  } else if (cfg.assume_session_effort === null) return { reason: 'session effort not declared', kept: 'session effort' }
   else reference = cfg.assume_session_effort
 
   if (!(c.pTask >= cfg.min_top_probability)) {
-    return { reason: `uncertain classification (${c.taskKind} ${formatNumber(c.pTask)} < ${formatNumber(cfg.min_top_probability)})` }
+    return { reason: `uncertain classification (${c.taskKind} ${formatNumber(c.pTask)} < ${formatNumber(cfg.min_top_probability)})`, kept: 'uncertain' }
   }
   // In the shipped config every adjust and every floor raises: skipping one because its
   // answer is missing would bias the effort downwards, so the turn is left alone.
@@ -503,8 +511,8 @@ export function chooseEffort(c: Classification | null, ctx: RouterContext, cfg: 
     ...(cfg.explicit_depth ? [cfg.explicit_depth.question] : []),
   ])
   const missing = (Array.isArray(c.missing) ? c.missing : []).filter((q) => referenced.has(q))
-  if (missing.length > 0) return { reason: `incomplete classification (missing: ${missing.join(', ')})` }
-  if (!Object.hasOwn(cfg.base, c.taskKind)) return { reason: 'unchanged (task kind not in base)' }
+  if (missing.length > 0) return { reason: `incomplete classification (missing: ${missing.join(', ')})`, kept: 'incomplete' }
+  if (!Object.hasOwn(cfg.base, c.taskKind)) return { reason: 'unchanged (task kind not in base)', kept: 'task kind' }
 
   const trace: string[] = []
   const step = cfg.base[c.taskKind]
@@ -553,7 +561,7 @@ export function chooseEffort(c: Classification | null, ctx: RouterContext, cfg: 
   result = capped
 
   const reason = trace.join('; ')
-  return result === reference ? { reason: `unchanged (${reason})` } : { effort: result, reason }
+  return result === reference ? { reason: `unchanged (${reason})`, kept: 'same effort' } : { effort: result, reason }
 }
 
 // ─── Cache guard ──────────────────────────────────────────────────────────────
@@ -655,4 +663,76 @@ export function decisionLine(ctx: RouterContext, choice: EffortChoice): string {
 export function guardLine(step: GuardStep, prevTotal: number, trips: number): string {
   const read = isObject(step) && isObject(step.usage) ? step.usage.cache_read_input_tokens : 0
   return `[jev-hooks] router off for this session: after an effort change the prompt cache served ${formatNumber(read, 0)} of ${formatNumber(prevTotal, 0)} tokens, ${formatNumber(trips, 0)} times in a row. The per-turn-control beta is probably not active (or was dropped until /clear or /compact); set effort_router to false if this repeats.`
+}
+
+// ─── The summary line ─────────────────────────────────────────────────────────
+//
+// What the router did with the typed prompts since its last summary line. A lowered
+// turn has a transcript line of its own; a turn left as it was, a prompt not sent and
+// the repeats of a problem go to the debug log only, so without this line the
+// transcript cannot tell a router that decided to leave a turn alone from one that
+// never answered (2026-12-01: 242 such turns in a week on two machines). Counted: the
+// prompts promptGate lets through, while the router is on for them; not the ones on a
+// model outside only_models or after the cache guard turned the router off, which the
+// transcript already explains.
+export interface RouterTally {
+  lowered: Record<string, number>      // by the effort the turn got
+  kept: Record<string, number>         // classified, effort unchanged: by EffortKept
+  notSent: Record<string, number>      // busy, limits
+  unanswered: number                   // the backend did not answer in timeout_ms
+  failed: number                       // a problem: the backend's settings, the request, the answer
+}
+export type RouterOutcome =
+  | { lowered: Effort } | { kept: EffortKept } | { notSent: 'busy' | 'limits' } | { unanswered: true } | { failed: true }
+
+// Null-prototype records, as the subagent router's tally.
+export function emptyRouterTally(): RouterTally {
+  const none = (): Record<string, number> => Object.create(null) as Record<string, number>
+  return { lowered: none(), kept: none(), notSent: none(), unanswered: 0, failed: 0 }
+}
+
+function bump(r: Record<string, number>, k: unknown): void {
+  if (typeof k !== 'string' || k === '' || k.length > 40) return
+  r[k] = (Object.hasOwn(r, k) ? r[k] : 0) + 1
+}
+
+export function tallyOutcome(t: RouterTally, o: RouterOutcome): void {
+  if (!isObject(t) || !isObject(o)) return
+  if ('lowered' in o) bump(t.lowered, o.lowered)
+  else if ('kept' in o) bump(t.kept, o.kept)
+  else if ('notSent' in o) bump(t.notSent, o.notSent)
+  else if ('unanswered' in o) t.unanswered++
+  else if ('failed' in o) t.failed++
+}
+
+function sumOf(r: Record<string, number>): number {
+  return Object.values(isObject(r) ? r : {}).reduce((a, v) => a + (v > 0 ? v : 0), 0)
+}
+
+// How many prompts a tally holds.
+export function tallyPrompts(t: RouterTally): number {
+  if (!isObject(t)) return 0
+  return sumOf(t.lowered) + sumOf(t.kept) + sumOf(t.notSent) + (t.unanswered > 0 ? t.unanswered : 0) + (t.failed > 0 ? t.failed : 0)
+}
+
+// One transcript line for a tally once it holds `every` prompts, otherwise null (also
+// without `every`, the router.json's tally_every). Counts and fixed words only:
+// "[jev-hooks] router: 3 of 5 prompts lowered (2 to medium, 1 to high); unchanged:
+// same effort 1; not sent: busy 1".
+export function routerTallyLine(t: RouterTally, every: number | undefined): string | null {
+  const total = tallyPrompts(t)
+  if (typeof every !== 'number' || !(every >= 1) || total < every) return null
+  const n = (x: number): string => formatNumber(x, 0)
+  const sorted = (r: Record<string, number>): [string, number][] => Object.entries(r).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+  const lowered = sorted(t.lowered)
+  const parts = [lowered.length === 0
+    ? `0 of ${n(total)} prompts lowered`
+    : `${n(sumOf(t.lowered))} of ${n(total)} prompts lowered (${lowered.map(([k, v]) => `${n(v)} to ${k}`).join(', ')})`]
+  const kept = sorted(t.kept)
+  if (kept.length > 0) parts.push(`unchanged: ${kept.map(([k, v]) => `${k} ${n(v)}`).join(', ')}`)
+  const notSent = sorted(t.notSent)
+  if (notSent.length > 0) parts.push(`not sent: ${notSent.map(([k, v]) => `${k} ${n(v)}`).join(', ')}`)
+  if (t.unanswered > 0) parts.push(`no answer ${n(t.unanswered)}`)
+  if (t.failed > 0) parts.push(`failed ${n(t.failed)}`)
+  return `[jev-hooks] router: ${parts.join('; ')}`
 }

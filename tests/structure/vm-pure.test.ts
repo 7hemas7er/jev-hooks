@@ -581,6 +581,18 @@ test('cacheGuard, guardLine, userConfigDir, clipPrompt and fetchFailure in the v
   // a step it does not judge (no usage, or after one without) leaves the count as it is
   assert.deepEqual(verdicts, ['none', 'hit', 'suspect', 'none', 'none', 'tripped', 'none'])
   assert.equal(vmRouter.guardLine(inside(routerGraph.ctx, steps[5]), 21_010, 2), routerHost.guardLine(steps[5] as never, 21_010, 2))
+
+  // the summary tally: its null-prototype records are built inside the context
+  const tVm = vmRouter.emptyRouterTally()
+  const tHost = routerHost.emptyRouterTally()
+  for (const o of [{ lowered: 'low' }, { lowered: 'medium' }, { kept: 'same effort' }, { notSent: 'busy' }, { unanswered: true }, { failed: true }]) {
+    vmRouter.tallyOutcome(tVm, inside(routerGraph.ctx, o))
+    routerHost.tallyOutcome(tHost, o as never)
+  }
+  assert.equal(vmRouter.tallyPrompts(tVm), 6)
+  assert.equal(vmRouter.routerTallyLine(tVm, 5), routerHost.routerTallyLine(tHost, 5))
+  assert.match(String(vmRouter.routerTallyLine(tVm, 5)), /^\[jev-hooks\] router: 2 of 6 prompts lowered \(1 to low, 1 to medium\); unchanged: same effort 1; not sent: busy 1; no answer 1; failed 1$/)
+  assert.equal(vmRouter.routerTallyLine(tVm, 7), null)
   for (const [xdg, home] of [['/x', '/h'], ['relative', '/h'], [undefined, undefined]] as const) {
     assert.equal(vmRouter.userConfigDir(xdg, home), routerHost.userConfigDir(xdg, home))
   }

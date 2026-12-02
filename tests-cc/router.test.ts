@@ -4,8 +4,9 @@
 // tests/router/register.test.ts plays every case on a fake `$` under Node; this file
 // checks that the main path holds in the engine too: the project files found from a
 // worktree, the request that leaves, the effort the engine is asked to use for the
-// turn, the subagent left alone, the timeout on the kit's clock, and a user router.json
-// refused beneath keeping the router off.
+// turn, the subagent left alone, the timeout on the kit's clock, a user router.json
+// refused beneath keeping the router off, and five prompts on Fable 5.2 ending in the
+// summary line.
 //
 // Run by `node scripts/test-cc.ts`, never by node --test: its glob covers tests/ only,
 // and 'claude-code/testing' exists only inside `claude plugin test`. The kit loads the
@@ -183,4 +184,17 @@ test('no answer within timeout_ms: the prompt goes on at that time and the turn 
     { turnId: 't2', index: 0, effort: 'high' },
   ])
   expect(w.logs).toEqual(logsBefore)
+})
+
+test('Fable 5.2 is routed, and the fifth typed prompt brings the summary line', async ($, on) => {
+  const w = world(on, 0)
+  for (let i = 1; i <= 5; i++) {
+    const text = `rename x${i} to y in src/a.ts`
+    await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } } as never)
+    await $.turn.start({ text, turnId: `t${i}` })
+    await drain($.turn.step(step(`t${i}`, 0, { model: 'claude-fable-5-2' })))
+  }
+  expect(w.fetches).toHaveLength(5)
+  expect(w.steps.map((s) => s.effort)).toEqual(['low', 'low', 'low', 'low', 'low'])
+  expect(w.logs.filter((l) => l.includes('prompts lowered'))).toEqual(['transcript|[jev-hooks] router: 5 of 5 prompts lowered (5 to low)'])
 })

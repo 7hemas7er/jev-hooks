@@ -666,6 +666,20 @@ test('router.json: every origin kind of Claude Code 2.1.283 is accepted, and a n
   assert.equal(PROMPT_ORIGIN_KINDS.length, 16)
 })
 
+test('router.json: tally_every is optional, so a file written before it stays valid, and a bad one is a problem', () => {
+  const k = valueOf(validateCalibration(CALIBRATION, 'calibration.json'))
+  assert.equal(valueOf(validateRouter(ROUTER, k, 'router.json')).tally_every, 5)
+  const without = structuredClone(ROUTER)
+  delete without.tally_every
+  assert.equal('tally_every' in valueOf(validateRouter(without, k, 'router.json')), false)
+  for (const bad of [0, -1, 2.5, 1001, '5', null, true]) {
+    const r = structuredClone(ROUTER)
+    r.tally_every = bad
+    const ps = problems(validateRouter(r, k, 'router.json'))
+    assert.ok(ps.some((q) => q.pointer === '/tally_every'), `${JSON.stringify(bad)}: ${JSON.stringify(ps)}`)
+  }
+})
+
 test('questionProblems: the wire question allows only type, instructions and criteria', () => {
   assert.deepEqual(questionProblems({ type: 'noul', instructions: 'x?', criteria: { true: 'a', false: 'b' } }, 'body', '/questions/q'), [])
   const ps = questionProblems({ type: 'noul', instructions: 'x?', critical: true }, 'body', '/questions/q')

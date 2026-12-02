@@ -5,6 +5,20 @@ a release is a separate `chore(release): X.Y.Z` commit.
 
 ## Unreleased
 
+### Added
+
+- The effort router also works on Fable 5.2 (`only_models` gains `fable-5-2`). Until
+  now its turns were never routed: nothing had measured whether a change of effort
+  keeps the prompt cache there. A live run did (`docs/limitations.md`): three changed
+  turns each read the whole previous request from the cache, and the same run on a
+  model without per-turn effort read nothing.
+- A summary line for the effort router, every five typed prompts (`tally_every` in
+  `router.json`): how many were lowered and to what, how many stayed as they were and
+  why, how many were not sent, not answered or failed. A turn left as it was and the
+  repeats of a failure only reached the debug log, so a transcript could not tell a
+  router that chose to leave a turn alone from one that never answered. A `router.json`
+  of yours written before this version has no `tally_every` and prints no line.
+
 ## 0.24.4 — 2026-11-27
 
 `touches_auth` stops escalating credentials for other services.

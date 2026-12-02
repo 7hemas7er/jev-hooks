@@ -38,12 +38,12 @@ you press Enter
   Function hooks are early access: their API can change between Claude Code releases
   without notice; the router was written against 2.1.283 and checked live on 2.1.283
   and 2.1.284 ([Limitations](limitations.md)).
-- **Opus 5.5, Fable 5.1 or Sonnet 5.5, and the per-turn-control beta on your account.** Only with
-  both does a change of effort keep the prompt cache. Without the beta, or after Claude
-  Code drops it until `/clear` or `/compact`, every change of effort empties the cache
-  and the turn pays for the whole context again. The plugin can check the model
-  (`only_models`: `opus-5-5`, `fable-5-1` and `sonnet-5-5`, matched case-insensitively inside the
-  model id) but cannot see the beta. That is why the router is opt-in, and why it
+- **Opus 5.5, Fable 5.1, Fable 5.2 or Sonnet 5.5, and the per-turn-control beta on your
+  account.** Only with both does a change of effort keep the prompt cache. Without the
+  beta, or after Claude Code drops it until `/clear` or `/compact`, every change of
+  effort empties the cache and the turn pays for the whole context again. The plugin
+  can check the model (`only_models`: `opus-5-5`, `fable-5-1`, `fable-5-2` and
+  `sonnet-5-5`, matched case-insensitively inside the model id) but cannot see the beta. That is why the router is opt-in, and why it
   watches the cache itself ([The cache guard](#the-cache-guard)).
 - **A backend**: `router_url`, or `review_url` when it is empty
   ([Which backend](#which-backend)).
@@ -213,6 +213,24 @@ cannot tell who else may read it, because a function hook sees no file mode: kee
   effort it shows; only a switch that turns the router off clears it then.
 - When it changes the effort, one dim transcript line, not sent to the model, with the
   rules that fired: `[jev-hooks] effort high → low: small_edit 0.91: -2 → low`.
+- Every five typed prompts (`tally_every`), one more dim transcript line with what the
+  router did with them: `[jev-hooks] router: 3 of 5 prompts lowered (2 to medium, 1 to
+  high); unchanged: same effort 1; not sent: busy 1`. A lowered turn has its own line,
+  but a turn left as it was, a prompt not sent and the repeats of a failure go to the
+  debug log only: without this line the transcript cannot tell a router that chose to
+  leave a turn alone from one that never answered. `unchanged` says why, in fixed
+  words: `same effort` (the rules gave the session's effort), `uncertain` (the task
+  kind below `min_top_probability`), `incomplete` (an answer a rule reads is missing),
+  `session effort` (a number, or absent), `model` (the turn ran on a model outside
+  `only_models`), `task kind`. `not sent` is `busy` (a request still out, or the rest
+  after a timeout) or `limits` (a prompt outside the backend's limits); `no answer`
+  counts the timeouts and `failed` the other failures, repeats included. Only the
+  prompts the router would send are counted, so not a command, a notification or an
+  empty prompt, and neither the prompts of a session on a model outside `only_models`
+  nor those after the cache guard turned the router off. The line comes at the first
+  request of the turn that completes the count, and Claude Code offers no moment to
+  write one as a session ends, so the last prompts of a session, fewer than five, are
+  in no line. Leave `tally_every` out of your `router.json` for no line.
 - In the debug log (`claude --debug`): each classification (`[jev-hooks] router:
   small_edit 0.91, scope 0, has_error_evidence 0.02, … in 220 ms (profile
   spark-bf16-2026-09)`), the decisions that left the effort unchanged, and each prompt
