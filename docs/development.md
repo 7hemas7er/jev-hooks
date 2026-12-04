@@ -43,4 +43,6 @@ node scripts/measure-questions.ts --dataset bench/holdout.jsonl \
 `simulate-policy` replays recorded answers against today's `policy.json` without
 querying the model: counts per lane and per escalation, TPR and FPR per rule.
 `measure-questions` asks the model again and is needed only when a question's text
-changes.
+changes. `node scripts/field-report.ts <log.jsonl> --bench bench/results/<dir>` counts
+what the same rules did on your real commits, from the plugin's log, next to the
+bench rates (`bench/MEASUREMENT.md`).

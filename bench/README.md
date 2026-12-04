@@ -14,6 +14,8 @@ Italian: this is the first piece, small and written on purpose.
   bench, and why each one exists.
 - `scripts/measure-questions.ts` reads `dev.jsonl`, composes the placeholders and
   queries the backend.
+- `scripts/field-report.ts` counts what the rules did on real commits, from the
+  plugin's log, next to the bench rates (`MEASUREMENT.md`).
 - `scripts/simulate-policy.ts` replays a measurement already taken
   (`results/<dir>/`) with today's `policy.json`: counts per lane and per
   escalation on the clean diffs and on those with a problem, TPR and FPR per rule,

@@ -453,6 +453,45 @@ node scripts/simulate-policy.ts bench/results/2026-09-26-holdout --json
 
 No network, no key, no writes.
 
+## Reading the field: `scripts/field-report.ts`
+
+The bench is synthetic and small. The plugin's log (`log.jsonl` and `log.1.jsonl` in
+the plugin data dir) says what the same rules did on real commits, and the field
+report counts it:
+
+```bash
+node scripts/field-report.ts LOG_DIR/log.1.jsonl LOG_DIR/log.jsonl
+node scripts/field-report.ts LOG_DIR/log.jsonl --bench bench/results/2026-09-26-holdout
+node scripts/field-report.ts LOG_DIR/log.jsonl --since 2026-11-01 --json
+```
+
+- **Per configuration.** A log line records the hashes of `policy.json`, `checks.json`
+  and `calibration.json`. Rates are comparable only under the same three, so the
+  reviews are grouped by them, in the order they first appear: the last block is the
+  configuration in use.
+- **Fresh reviews.** A review served from the cache is the same diff seen again (a
+  commit retried). Rates count the fresh ones.
+- **What it prints.** Lanes, reviews followed by the commit, escalations per item (a
+  check id, or `coverage`, `detector`, `disagreement`), reviews with omitted files and
+  how many requests they took, times per review and per request, a line per week, and
+  why the hook could not review some commits. Only counts: repo names and session ids
+  are in the log and never in the report.
+- **`--bench DIR`.** For each escalation rule of the effective policy (plugin plus user
+  layer, or `--config-dir`), the field rate next to the TPR and FPR the simulator
+  computes on that measurement, and the **implied share of real problems**: the share
+  π of commits that would need to really have the problem for the three numbers to
+  agree, from `rate = π·tpr + (1 − π)·fpr`. The field has no labels, so this is not a
+  false alarm rate. It is a plausibility check: a rule that would need one commit in
+  five to touch authentication is a rule whose bench rates do not hold on your commits.
+- **Not comparable.** The log records the sha256 of each question as it was sent. When
+  it differs from the one in the measurement's `report.md`, the bench rates describe
+  another text and the row says so: measure the new text first.
+- **Omitted files.** A review that sent `max_chunks + 1` requests and omitted files hit
+  the chunk limit of its entry point (`limits` in `policy.json`). The time per request
+  tells how many more chunks fit in `total_ms`.
+
+No network, no key, no writes.
+
 ## Fitting the calibration: `scripts/fit-calibration.ts`
 
 ```bash
@@ -482,6 +521,11 @@ questions; `simulate-policy.ts --json` with and without a `--config-dir` holding
 ```bash
 node --test "tests/**/*.test.ts"
 ```
+
+`tests/bench/field.test.ts` checks the field report on a log built in the test
+(fresh and cached reviews, broken lines, two configurations, the weeks), the
+comparison with the holdout measurement, that no repo name reaches the output, and
+the command line.
 
 `tests/bench/simulate.test.ts` checks the simulator on the two bench sets (no clean
 diff in BLOCK or SECURITY REVIEW with the plugin policy, escalations on clean diffs

@@ -5,6 +5,22 @@ a release is a separate `chore(release): X.Y.Z` commit.
 
 ## Unreleased
 
+### Changed
+
+- The commit hook and the skill review up to 24 chunks instead of 8 and 12
+  (`limits` in `policy.json`). In 17 days of live use 217 of 695 fresh reviews stopped
+  at 8 chunks and left files to Claude, most of them for that reason alone, while a
+  request to a local backend took about a second. `total_ms` is unchanged: on a slow
+  backend the review still ends in time and reports the files it did not reach. A
+  `policy.json` of yours keeps its own limits.
+
+### Added
+
+- `scripts/field-report.ts`: what the reviewer did on real commits, counted from the
+  plugin's log per configuration (lanes, escalations per item, omitted files, times,
+  commits the hook could not review), next to the bench TPR and FPR of each escalation
+  rule. It prints only counts, and says when a question's text is not the measured one.
+
 ## 0.25.0 — 2026-12-02
 
 The effort router works on Fable 5.2 and says what it did with your prompts.
