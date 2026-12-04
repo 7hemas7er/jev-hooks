@@ -5,6 +5,10 @@ a release is a separate `chore(release): X.Y.Z` commit.
 
 ## Unreleased
 
+## 0.26.0 — 2026-12-04
+
+The reviewer reads up to 24 chunks of a commit, and a script reports what it did on real commits.
+
 ### Changed
 
 - The commit hook and the skill review up to 24 chunks instead of 8 and 12
