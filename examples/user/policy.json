@@ -73,8 +73,9 @@
   ],
   "limits": {
     "_comment": "total_ms counts from the start of the hook, git commands included. For hook and skill, validation requires total_ms ≤ the hooks.json timeout (180 s) − 20 s.",
-    "hook":   { "max_chunks": 8,  "total_ms": 120000 },
-    "skill":  { "max_chunks": 12, "total_ms": 150000 },
+    "_why_chunks": "hook and skill raised from 8 and 12 to 24 (2026-12-04) after 17 days of live use on a local rizzo: 217 of 695 fresh reviews stopped at 8 chunks with files omitted, and for 161 of them partial coverage was the only reason to escalate; a request took about 1 s (p90 1.4 s) and the slowest review 17 s. On a slower backend total_ms still ends the review, and the files not reached are reported as partial coverage, as before.",
+    "hook":   { "max_chunks": 24, "total_ms": 120000 },
+    "skill":  { "max_chunks": 24, "total_ms": 150000 },
     "cli":    { "max_chunks": 24, "total_ms": 300000 },
     "action": { "max_chunks": 40, "total_ms": 600000 }
   },
