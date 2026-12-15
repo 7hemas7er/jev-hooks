@@ -78,6 +78,16 @@
   `medium`: the run can see a cleared cache. One short session, a prefix of 26,000
   tokens; the answers' quality at a lower effort was not measured, on Fable as on the
   other models.
+- **Quality at the lowered effort is not shown.** A pilot on 2026-12-15 ran six tasks
+  on Opus 5.5 twice, once at the session's `xhigh` and once with the effort the router
+  would set (`medium` for two questions about this code base and two small edits,
+  `high` for a bug with its failing test's output and a feature), each in its own copy
+  of the tree, the effort set per turn by a hook as the router sets it. Every request
+  of all twelve runs ran at its arm's effort. Both arms passed all six: the code tasks
+  against the tests of the real commit that the request determines, the answers
+  against audited facts read by a blind judge. The lowered runs cost $5.24 against
+  $6.85 and wrote 37% fewer output tokens. Six tasks that both arms pass rank nothing:
+  they are too easy to show a loss, and a set that could show one has not been run.
 - **The beta is invisible.** The plugin cannot tell whether the per-turn-control beta
   is active. The cache guard notices a cleared cache only after the fact: two turns
   that each paid for the whole context again.

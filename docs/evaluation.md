@@ -285,8 +285,16 @@ group that is already protected (a No in the definition), and rate limits around
 check that does not change. By raw value the escalations at 0.99 or more are right 27
 times in 32, those from 0.95 to 0.99 6 in 12, those below 0.95 2 in 11. The threshold
 stays at 0.845: at 0.95 the bench sets lose 3 of their 46 positives, and a threshold
-read off this sample would have to be confirmed on commits it has not seen. Only counts
-are published; the commits are private.
+read off this sample would have to be confirmed on commits it has not seen.
+
+That confirmation was tried the same day on the 41 escalated reviews of the second
+machine the sample had not drawn (two repositories, the ones its cap had cut), with a
+rule written first: recommend 0.95 only if at most a third of the escalations below it
+are right and at least 60% of those at or above it are. Below 0.95, 3 of 17 are right;
+at or above, 13 of 24 (54%). The low band is mostly noise on these rows too, but what
+is left above it is right about half the time, not the 60% asked: 0.95 is not
+recommended. Over everything labelled, 51 of 96 escalations are right (22 of 29 and 29
+of 67). Only counts are published; the commits are private.
 
 ## Calibration
 

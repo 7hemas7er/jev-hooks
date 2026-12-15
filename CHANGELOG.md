@@ -25,7 +25,12 @@ a release is a separate `chore(release): X.Y.Z` commit.
   rewording (19.6% and 28.8% of the fresh reviews on two machines), next to the bench
   rates, and how the rate grows with the number of chunks. A sample joined to its
   commits and labelled by the written definition: 35 of 55 escalations change access
-  control, 3 of 30 reviews the rule left alone do. No threshold changes.
+  control, 3 of 30 reviews the rule left alone do. No threshold changes. A second
+  round on 41 escalations the sample had not drawn, with its rule written first, does
+  not support raising the threshold to 0.95: 3 of 17 right below it, 13 of 24 above.
+- `docs/limitations.md`: a pilot of the effort router's effect on the work (six tasks
+  on Opus 5.5 at `xhigh` and at the effort the router would set): both arms pass all
+  six, so nothing is ranked yet; the lowered runs cost about a quarter less.
 
 ## 0.26.0 — 2026-12-04
 
