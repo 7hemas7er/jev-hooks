@@ -23,7 +23,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { formatNumber } from '../src/core/numbers.ts'
 import { InputError } from './measure-questions.ts'
-import { effectiveConfig, simulate, summarize } from './simulate-policy.ts'
+import { effectiveConfig, simulate, summarize, variantNote } from './simulate-policy.ts'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -273,7 +273,7 @@ export function impliedPrevalence(rate: number, tpr: number, fpr: number): numbe
 
 // The escalation rules of the effective policy, with TPR and FPR replayed on a bench
 // measurement. Only rules that escalate: the others never show up as a log item.
-export function benchRules(dir: string, o: { configDir?: string; env?: NodeJS.ProcessEnv } = {}): { rules: BenchRule[]; warnings: string[] } {
+export function benchRules(dir: string, o: { configDir?: string; env?: NodeJS.ProcessEnv } = {}): { rules: BenchRule[]; warnings: string[]; notes: string[] } {
   const c = effectiveConfig(o)
   const s = simulate({ dir, config: c })
   const sum = summarize(s, c.policy.lanes.map((x) => x.name))
@@ -292,7 +292,7 @@ export function benchRules(dir: string, o: { configDir?: string; env?: NodeJS.Pr
     if (h !== undefined) rule.questionHash = h
     rules.push(rule)
   })
-  return { rules, warnings: s.warnings }
+  return { rules, warnings: s.warnings, notes: Object.entries(s.variants).map(([id, name]) => variantNote(id, name)) }
 }
 
 export function compare(c: ConfigSummary, rules: readonly BenchRule[]): Comparison[] {
@@ -324,7 +324,7 @@ const num = (x: number | null, digits: number): string => (x === null ? '—' : 
 const q = (x: Quantiles | null, digits = 0): string =>
   (x === null ? '—' : `p50 ${formatNumber(x.p50, digits)} · p90 ${formatNumber(x.p90, digits)} · max ${formatNumber(x.max, digits)}`)
 
-export function renderField(f: FieldSummary, comparisons: ReadonlyMap<string, Comparison[]> = new Map(), bench?: { dir: string; warnings: string[] }): string {
+export function renderField(f: FieldSummary, comparisons: ReadonlyMap<string, Comparison[]> = new Map(), bench?: { dir: string; warnings: string[]; notes?: string[] }): string {
   const lines: string[] = ['field-report']
   if (f.from === null) {
     lines.push('no review in the log')
@@ -335,6 +335,7 @@ export function renderField(f: FieldSummary, comparisons: ReadonlyMap<string, Co
   if (bench) {
     lines.push(`bench: ${bench.dir}`)
     for (const w of bench.warnings) lines.push(`warning: ${w}`)
+    for (const n of bench.notes ?? []) lines.push(`note: ${n}`)
   }
   for (const c of f.configs) {
     lines.push('', `configuration ${c.config} (policy/checks/calibration) · ${c.from.slice(0, 10)} → ${c.to.slice(0, 10)}`)
@@ -434,10 +435,10 @@ export function main(
     const log = parseLog(o.logs.map((f) => readFileSync(f, 'utf8')), o.since !== undefined ? { since: o.since } : {})
     const f = summarizeField(log)
     const comparisons = new Map<string, Comparison[]>()
-    let bench: { dir: string; warnings: string[] } | undefined
+    let bench: { dir: string; warnings: string[]; notes: string[] } | undefined
     if (o.bench !== undefined) {
       const b = benchRules(o.bench, { ...(o.configDir !== undefined ? { configDir: o.configDir } : {}), env })
-      bench = { dir: o.bench.startsWith(`${ROOT}/`) ? o.bench.slice(ROOT.length + 1) : o.bench, warnings: b.warnings }
+      bench = { dir: o.bench.startsWith(`${ROOT}/`) ? o.bench.slice(ROOT.length + 1) : o.bench, warnings: b.warnings, notes: b.notes }
       for (const c of f.configs) comparisons.set(c.config, compare(c, b.rules))
     }
     if (o.json) {

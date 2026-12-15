@@ -102,6 +102,40 @@ test('readMeasured: one answer per diff, the first repeat', () => {
   assert.equal(readMeasured(dir).samples.get('touches_auth')?.length, 10)
 })
 
+test('readMeasured with checks: a question reworded since the measurement is read from the variant that holds today\'s text', () => {
+  const base = mkdtempSync(join(tmpdir(), 'fit-'))
+  const today = questionHash(wireQuestion(CHECKS.defs.touches_auth))
+  const value = `1-p(${CHECKS.defs.touches_auth.value?.option})`
+  const build = (name: string, readout: string): string => {
+    const dir = measurement(join(base, name), rowsOf('touches_auth', drawn(10, 1, 0, 4)), { hashes: { touches_auth: '0'.repeat(64) } })
+    writeFileSync(join(dir, 'report.md'), `${readFileSync(join(dir, 'report.md'), 'utf8')}| touches_auth | h_new | choice | \`${today}\` |\n`)
+    const more = rowsOf('touches_auth', drawn(6, 1, 0, 8)).map((r) => JSON.stringify({ id: r.id, repeat: 1, question: r.q, variant: 'h_new', readout, p: r.p, raw: 1 - r.p, label: r.label }))
+    writeFileSync(join(dir, 'raw.jsonl'), `${readFileSync(join(dir, 'raw.jsonl'), 'utf8')}${more.join('\n')}\n`)
+    return dir
+  }
+  const dir = build('as-the-reviewer', value)
+  // without checks nothing can be matched: the current variant, as before
+  assert.equal(readMeasured(dir).samples.get('touches_auth')?.length, 10)
+  const m = readMeasured(dir, CHECKS)
+  assert.deepEqual(m.variants, { touches_auth: 'h_new' })
+  assert.equal(m.samples.get('touches_auth')?.length, 6)
+  assert.equal(m.measurement.questionHashes.touches_auth, today)
+  // fitQuestions then sees today's text as measured
+  const q = fitQuestions(CHECKS, m, readMeasured(build('check', value), CHECKS)).find((x) => x.id === 'touches_auth')
+  assert.doesNotMatch(q?.reason ?? '', /measured another text/)
+  // read another way, the variant is not the check: the current one stays
+  const other = readMeasured(build('another-readout', 'p'), CHECKS)
+  assert.deepEqual(other.variants, {})
+  assert.equal(other.samples.get('touches_auth')?.length, 10)
+  assert.equal(other.measurement.questionHashes.touches_auth, '0'.repeat(64))
+  // the report says which rows its numbers come from
+  const err: string[] = []
+  assert.equal(main(['--fit', dir, '--check', join(base, 'check'), '--out', join(base, 'out')], () => {}, (x) => err.push(x)), 0, err.join(''))
+  const report = readFileSync(join(base, 'out', 'report.md'), 'utf8')
+  assert.match(report, /^- Read from the variant that holds today's text, fit set: `touches_auth` from `h_new`$/m)
+  assert.match(report, /^- Read from the variant that holds today's text, check set: `touches_auth` from `h_new`$/m)
+})
+
 test('fitQuestions: a text measured with another sha256 is not fitted', () => {
   const base = mkdtempSync(join(tmpdir(), 'fit-'))
   const rows = rowsOf('touches_auth', drawn(200, 0.5, -1, 9))

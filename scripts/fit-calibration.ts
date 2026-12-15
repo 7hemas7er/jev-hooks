@@ -46,7 +46,7 @@ import { questionHash, wireQuestion } from '../src/core/systemone.ts'
 import type { CalibrationEntry, Checks, Policy, ProfileSelection, WireQuestion } from '../src/core/types.ts'
 import { auroc, InputError } from './measure-questions.ts'
 import type { Sample } from './measure-questions.ts'
-import { parseReport } from './simulate-policy.ts'
+import { measuredVariants, parseReport, withVariants } from './simulate-policy.ts'
 import type { Measurement } from './simulate-policy.ts'
 
 export const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
@@ -67,16 +67,21 @@ No network, no key.`
 
 // ─── Reading ──────────────────────────────────────────────────────────────────
 
-export interface Measured { measurement: Measurement; samples: Map<string, Sample[]> }
+export interface Measured { measurement: Measurement; samples: Map<string, Sample[]>; variants: Record<string, string> }
 
-// The answers of the current variant, per question: the p of the sent question and its label.
-export function readMeasured(dir: string): Measured {
+// The answers of the current variant, per question: the p of the sent question and its
+// label. With checks, a question reworded since the measurement is read from the variant
+// that holds today's text, when the measurement has one (measuredVariants).
+export function readMeasured(dir: string, checks?: Checks): Measured {
   const raw = join(dir, 'raw.jsonl')
   const report = join(dir, 'report.md')
   if (!existsSync(raw) || !existsSync(report)) throw new InputError(`${dir}: raw.jsonl and report.md are needed`)
-  const measurement = parseReport(readFileSync(report, 'utf8'), dir)
+  const reported = parseReport(readFileSync(report, 'utf8'), dir)
+  const rawText = readFileSync(raw, 'utf8')
+  const variants = checks ? measuredVariants(reported, rawText, checks) : {}
+  const measurement = withVariants(reported, variants)
   const samples = new Map<string, Sample[]>()
-  readFileSync(raw, 'utf8').split('\n').forEach((line, i) => {
+  rawText.split('\n').forEach((line, i) => {
     if (line.trim() === '') return
     let r: { question?: unknown; variant?: unknown; p?: unknown; label?: unknown; repeat?: unknown }
     try {
@@ -84,14 +89,15 @@ export function readMeasured(dir: string): Measured {
     } catch {
       throw new InputError(`${raw}:${i + 1}: invalid JSON`)
     }
-    if (r.variant !== VARIANT || typeof r.question !== 'string') return
+    if (typeof r.question !== 'string') return
+    if (r.variant !== (Object.hasOwn(variants, r.question) ? variants[r.question] : VARIANT)) return
     if (r.repeat !== undefined && r.repeat !== 1) return
     if (typeof r.p !== 'number' || !Number.isFinite(r.p) || typeof r.label !== 'boolean') return
     const list = samples.get(r.question) ?? []
     list.push({ p: r.p, y: r.label })
     samples.set(r.question, list)
   })
-  return { measurement, samples }
+  return { measurement, samples, variants }
 }
 
 // ─── The fit ──────────────────────────────────────────────────────────────────
@@ -296,16 +302,20 @@ const n2 = (v: number): string => formatNumber(v, 3)
 const pair = (x: [number, number]): string => `${n2(x[0])} → ${n2(x[1])}`
 
 export function renderReport(o: {
-  date: string; fitDir: string; checkDir: string; fit: Measured; fits: QuestionFit[]
+  date: string; fitDir: string; checkDir: string; fit: Measured; check?: Measured; fits: QuestionFit[]
   rules: ReturnType<typeof scaledRules>
 }): string {
   const fp = o.fit.measurement.identity?.fingerprint
+  // which rows were read, when not those of the current variant: the numbers below are theirs
+  const named = (set: string, m: Measured | undefined): string[] => Object.entries(m?.variants ?? {})
+    .map(([id, name]) => `- Read from the variant that holds today's text, ${set} set: \`${id}\` from \`${name}\``)
   const lines = [
     `# Calibration fit (${o.date})`,
     '',
     `- Fit set: \`${o.fitDir}\``,
     `- Check set: \`${o.checkDir}\` (never used by the fit)`,
     `- Backend fingerprint: ${fp ? `\`${fp}\`` : 'not declared'}`,
+    ...named('fit', o.fit), ...named('check', o.check),
     '- Method: Platt scaling per question, p\' = σ(a · logit(p) + b), on the p of the sent question, with Platt\'s smoothed targets; adopted when a > 0 and the check set\'s log-loss goes down',
     '',
     'Values are raw → calibrated. Lower is better for log-loss, Brier and ECE; AUROC does not change with calibration.',
@@ -365,8 +375,8 @@ export function run(o: FitOptions, root: string = ROOT): { report: string; profi
   if (!checksResult.ok) throw new InputError(checksResult.error.message)
   const policyResult = validatePolicy(JSON.parse(readFileSync(join(root, 'config', 'policy.json'), 'utf8')), checksResult.value, 'policy.json')
   if (!policyResult.ok) throw new InputError(policyResult.error.message)
-  const fit = readMeasured(o.fit)
-  const check = readMeasured(o.check)
+  const fit = readMeasured(o.fit, checksResult.value)
+  const check = readMeasured(o.check, checksResult.value)
   const a = fit.measurement.identity?.fingerprint
   const b = check.measurement.identity?.fingerprint
   if (a !== b) throw new InputError(`the two measurements come from different backends (fingerprint ${a ?? 'none'} and ${b ?? 'none'})`)
@@ -376,7 +386,7 @@ export function run(o: FitOptions, root: string = ROOT): { report: string; profi
   const fits = fitQuestions(checksResult.value, fit, check)
   const entries = perQuestion(fits)
   const rules = scaledRules(checksResult.value, policyResult.value, Object.fromEntries(Object.entries(entries).filter(([, e]) => e.a !== undefined)))
-  const report = renderReport({ date: o.date, fitDir: relative(root, o.fit) || o.fit, checkDir: relative(root, o.check) || o.check, fit, fits, rules })
+  const report = renderReport({ date: o.date, fitDir: relative(root, o.fit) || o.fit, checkDir: relative(root, o.check) || o.check, fit, check, fits, rules })
   const profile = `${JSON.stringify({ per_question: entries }, null, 2)}\n`
   return { report, profile }
 }

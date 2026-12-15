@@ -424,7 +424,11 @@ node scripts/simulate-policy.ts bench/results/2026-09-26-holdout --json
 ```
 
 - **What it replays.** The `raw.jsonl` rows of the `attuale` variant (the questions of
-  `checks.json`), first repeat. Every p is already in "yes = problem" polarity and
+  `checks.json`), first repeat. A question reworded after the measurement is read from
+  another variant when the report lists one with today's sha256 and its rows carry the
+  readout the reviewer uses for that check (`touches_auth` since 2026-11-27, measured
+  as `h_option`): a `note:` line names it. Without such a variant the `attuale` rows are
+  replayed with a warning, because they answer another text. Every p is already in "yes = problem" polarity and
   already the maximum across chunks. With each chunk's p recorded and the same plan,
   the chunks are replayed one by one, so a check with `chunks_matching` counts only
   its chunks; without them the simulation takes the maximum over every chunk and can
@@ -484,8 +488,8 @@ node scripts/field-report.ts LOG_DIR/log.jsonl --since 2026-11-01 --json
   false alarm rate. It is a plausibility check: a rule that would need one commit in
   five to touch authentication is a rule whose bench rates do not hold on your commits.
 - **Not comparable.** The log records the sha256 of each question as it was sent. When
-  it differs from the one in the measurement's `report.md`, the bench rates describe
-  another text and the row says so: measure the new text first.
+  no variant of the measurement has it (the simulator's rule above), the bench rates
+  describe another text and the row says so: measure the new text first.
 - **Omitted files.** A review that sent `max_chunks + 1` requests and omitted files hit
   the chunk limit of its entry point (`limits` in `policy.json`). The time per request
   tells how many more chunks fit in `total_ms`.
@@ -500,7 +504,8 @@ node scripts/fit-calibration.ts --fit bench/results/2026-09-26-dev-checks \
 ```
 
 It fits a Platt scaling per question on the `attuale` answers of `--fit` and checks it
-on those of `--check`, with no request to the backend. A question is fitted only if
+on those of `--check`, with no request to the backend. A question reworded since then
+is read from the variant that holds today's text, by the simulator's rule. A question is fitted only if
 both reports list today's sha256 for it, and adopted only if a > 0 and the log-loss of
 the check set goes down; the others keep only their sha256. It writes `report.md`
 (log-loss, Brier and ECE before and after on both sets, AUROC, and where each policy

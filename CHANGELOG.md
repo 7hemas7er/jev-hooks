@@ -5,6 +5,26 @@ a release is a separate `chore(release): X.Y.Z` commit.
 
 ## Unreleased
 
+### Fixed
+
+- `scripts/simulate-policy.ts`, `scripts/field-report.ts --bench` and
+  `scripts/fit-calibration.ts` read a question reworded after a measurement from the
+  variant that holds today's text, when the report lists one with the same sha256 and
+  its rows were read as the reviewer reads the check. They read only `attuale`, so for
+  `touches_auth`, adopted on 2026-11-27 from the variant `h_option`, the simulator
+  replayed the answers to the old text with a warning, the field report said "question
+  changed" and the calibration fit refused the question. A `note:` line names the
+  variant; nothing changes for a measurement whose `attuale` is today's text.
+
+### Measured
+
+- The Platt fit of `touches_auth`'s text of 2026-11-27
+  (`bench/results/2026-12-15-calibration-auth`): the holdout's log-loss goes from 0.083
+  to 0.086, so the question keeps its raw value and `calibration.json` does not change.
+- `docs/evaluation.md`: how often `touches_auth` escalates on real commits since the
+  rewording (19.6% and 28.8% of the fresh reviews on two machines), next to the bench
+  rates, and how the rate grows with the number of chunks. Not labelled.
+
 ## 0.26.0 — 2026-12-04
 
 The reviewer reads up to 24 chunks of a commit, and a script reports what it did on real commits.

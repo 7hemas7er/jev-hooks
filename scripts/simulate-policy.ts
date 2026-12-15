@@ -1,6 +1,7 @@
 // Policy simulator on the bench: replays the answers already measured
 // (bench/results/<dir>/raw.jsonl, variant "attuale", that is, the questions of
-// checks.json) through the real verdict and escalation code, with the effective
+// checks.json; or the variant that holds today's text, see measuredVariants) through
+// the real verdict and escalation code, with the effective
 // configuration (plugin, plus the user layer or --config-dir). Whoever changes a
 // threshold in policy.json sees right away how many clean diffs end up in each lane or
 // go to Claude, without querying the model.
@@ -61,7 +62,8 @@ export interface Measurement {
   identity: Identity | null               // null: report without a declared model
   dataset?: { path: string; sha256: string }
   seed: number
-  questionHashes: Record<string, string>        // question → sha256 of the measured current variant
+  questionHashes: Record<string, string>        // question → sha256 of the variant that is read (the current one, unless withVariants replaced it)
+  variantHashes: Record<string, Record<string, string>>   // question → variant → sha256: every row of the report's table
 }
 
 const captured = (text: string, re: RegExp): string | undefined => re.exec(text)?.[1]
@@ -76,24 +78,85 @@ export function parseReport(text: string, dir: string): Measurement {
   const seed = captured(text, /^- Placeholder seed: (\d+)/m)
   const questionHashes: Record<string, string> = {}
   for (const m of text.matchAll(/^\| ([a-z][a-z0-9_]*) \| attuale \(checks\.json\) \| [a-z]+ \| `([0-9a-f]{64})` \|$/gm)) questionHashes[m[1]] = m[2]
+  const variantHashes: Record<string, Record<string, string>> = {}
+  for (const m of text.matchAll(/^\| ([a-z][a-z0-9_]*) \| ([A-Za-z0-9_.-]+)(?: \(checks\.json\))? \| [a-z]+ \| `([0-9a-f]{64})` \|$/gm)) {
+    // own keys only: a question named like a member of Object.prototype must not reach it
+    if (!Object.hasOwn(variantHashes, m[1])) variantHashes[m[1]] = {}
+    variantHashes[m[1]][m[2]] = m[3]
+  }
   let identity: Identity | null = null
   if (model !== undefined) {
     identity = { host, model, family: fingerprint !== undefined ? 'rizzo' : 'other' }
     if (fingerprint !== undefined) identity.fingerprint = fingerprint
     if (states !== undefined) identity.probabilityStatus = [...states.matchAll(/`([^`]+)`/g)].map((x) => x[1])
   }
-  const out: Measurement = { dir, identity, seed: seed === undefined ? 1 : Number(seed), questionHashes }
+  const out: Measurement = { dir, identity, seed: seed === undefined ? 1 : Number(seed), questionHashes, variantHashes }
   if (dataset) out.dataset = { path: dataset[1], sha256: dataset[2] }
   return out
 }
+
+// A measurement can hold today's text of a question under another variant's name: a
+// wording measured as a candidate and adopted into checks.json afterwards (touches_auth
+// on 2026-11-27, measured as "h_option"). Its answers are then the ones that apply:
+// "attuale" is the text checks.json had on the day of the measurement. The variant is
+// chosen by the sha256 of the question, and only when every one of its rows was read as
+// the reviewer reads the check (a noul as p, a choice with a value as that value): the
+// same text read another way measures something else. Returns question → variant, only
+// for the questions that are not read from the current variant.
+export function measuredVariants(m: Measurement, rawText: string, checks: Checks): Record<string, string> {
+  const candidates = new Map<string, { id: string; name: string; readout: string }>()
+  for (const id of checks.order) {
+    const def = checks.defs[id]
+    if (def.source !== 'model' || !Object.hasOwn(m.variantHashes, id)) continue
+    const readout = def.value ? `1-p(${def.value.option})` : def.type === 'noul' ? 'p' : undefined
+    if (readout === undefined) continue
+    const sha = questionHash(wireQuestion(def))
+    if (m.questionHashes[id] === sha) continue
+    const name = Object.entries(m.variantHashes[id]).find(([v, h]) => v !== VARIANT && h === sha)?.[0]
+    if (name !== undefined) candidates.set(`${id}\n${name}`, { id, name, readout })
+  }
+  if (candidates.size === 0) return {}
+  const rows = new Map<string, { n: number; other: number }>()
+  for (const line of rawText.split('\n')) {
+    if (line.trim() === '') continue
+    let x: { question?: unknown; variant?: unknown; readout?: unknown }
+    try {
+      x = JSON.parse(line)
+    } catch {
+      continue                              // parseRaw reports it, with the line number
+    }
+    const c = candidates.get(`${String(x.question)}\n${String(x.variant)}`)
+    if (!c) continue
+    const r = rows.get(c.id) ?? { n: 0, other: 0 }
+    r.n++
+    if (x.readout !== c.readout) r.other++
+    rows.set(c.id, r)
+  }
+  const out: Record<string, string> = {}
+  for (const c of candidates.values()) {
+    const r = rows.get(c.id)
+    if (r && r.other === 0) out[c.id] = c.name
+  }
+  return out
+}
+
+// The measurement as it is read with those variants: questionHashes names their text.
+export function withVariants(m: Measurement, variants: Readonly<Record<string, string>>): Measurement {
+  const questionHashes = { ...m.questionHashes }
+  for (const [id, name] of Object.entries(variants)) questionHashes[id] = m.variantHashes[id][name]
+  return { ...m, questionHashes }
+}
+
+export const variantNote = (id: string, name: string): string => `${id}: read from variant "${name}", measured with today's checks.json text`
 
 // ─── raw.jsonl ─────────────────────────────────────────────────────────────
 
 export interface RecordedAnswer { p: number | null; label: boolean | null; chunks?: number[] }
 
-// diff id → question → answer, only the current variant and the first repeat: it is
-// the one the reviewer would have received the first time.
-export function parseRaw(text: string, file: string): Map<string, Map<string, RecordedAnswer>> {
+// diff id → question → answer, only the current variant (or the one measuredVariants
+// chose for that question) and the first repeat: it is the one the reviewer would have
+// received the first time.
+export function parseRaw(text: string, file: string, variants: Readonly<Record<string, string>> = {}): Map<string, Map<string, RecordedAnswer>> {
   const out = new Map<string, Map<string, RecordedAnswer>>()
   text.split('\n').forEach((line, k) => {
     if (line.trim() === '') return
@@ -105,7 +168,8 @@ export function parseRaw(text: string, file: string): Map<string, Map<string, Re
     }
     const x = r as { id?: unknown; question?: unknown; variant?: unknown; repeat?: unknown; p?: unknown; label?: unknown; chunks?: unknown }
     if (typeof x.id !== 'string' || typeof x.question !== 'string') throw new InputError(`${file}:${k + 1}: "id" and "question" are needed`)
-    if (x.variant !== VARIANT || (x.repeat !== undefined && x.repeat !== 1)) return
+    const wanted = Object.hasOwn(variants, x.question) ? variants[x.question] : VARIANT
+    if (x.variant !== wanted || (x.repeat !== undefined && x.repeat !== 1)) return
     const p = typeof x.p === 'number' && Number.isFinite(x.p) ? x.p : null
     const response: RecordedAnswer = { p, label: x.label === true ? true : x.label === false ? false : null }
     if (Array.isArray(x.chunks) && x.chunks.every((y) => typeof y === 'number' && Number.isFinite(y))) response.chunks = x.chunks as number[]
@@ -161,6 +225,7 @@ export interface Simulation {
   measurement: Measurement
   config: { sources: Record<string, string>; profile: string; calibrated: boolean }
   warnings: string[]
+  variants: Record<string, string>        // question → variant read in place of the current one
   rules: SimulatedRule[]
   diffs: DiffOutcome[]
 }
@@ -231,11 +296,14 @@ export function simulate(o: {
   const reportFile = join(o.dir, 'report.md')
   const rawFile = join(o.dir, 'raw.jsonl')
   if (!existsSync(rawFile)) throw new InputError(`${o.dir}: raw.jsonl is missing`)
-  const measurement = existsSync(reportFile)
+  const reported: Measurement = existsSync(reportFile)
     ? parseReport(readFileSync(reportFile, 'utf8'), o.dir)
-    : { dir: o.dir, identity: null, seed: 1, questionHashes: {} }
+    : { dir: o.dir, identity: null, seed: 1, questionHashes: {}, variantHashes: {} }
   if (!existsSync(reportFile)) warnings.push('report.md missing: unknown backend, no calibration profile, seed 1')
-  const raw = parseRaw(readFileSync(rawFile, 'utf8'), rawFile)
+  const rawText = readFileSync(rawFile, 'utf8')
+  const variants = measuredVariants(reported, rawText, c.checks)
+  const measurement = withVariants(reported, variants)
+  const raw = parseRaw(rawText, rawFile, variants)
 
   const datasetPath = o.dataset ?? (measurement.dataset ? resolve(root, measurement.dataset.path) : undefined)
   if (datasetPath === undefined) throw new InputError(`${o.dir}: the report does not name the dataset, pass --dataset FILE`)
@@ -299,6 +367,7 @@ export function simulate(o: {
     measurement,
     config: { sources: { ...c.sources }, profile: selection.profile.name, calibrated: selection.profile.calibrated && selection.mode === 'client' },
     warnings,
+    variants,
     rules,
     diffs: outcomes,
   }
@@ -386,6 +455,7 @@ export function renderSimulation(s: Simulation, r: Summary, root: string = ROOT)
   lines.push(`config: ${Object.entries(s.config.sources).map(([k, f]) => `${k}.json = ${f}`).join('; ')}`)
   lines.push(`diffs: ${s.diffs.length} · clean ${r.clean} (no true label among the questions with rules) · with at least one problem ${r.withProblem}`)
   for (const w of s.warnings) lines.push(`warning: ${w}`)
+  for (const [id, name] of Object.entries(s.variants)) lines.push(`note: ${variantNote(id, name)}`)
 
   const w = Math.max(18, ...r.lanes.map((x) => x.lane.length + 2), ...r.escalation.map((x) => x.item.length + 2))
   lines.push('', `${pad('lane', w)}${'clean'.padStart(14)}  ${'with problem'.padStart(14)}  of which from a floor`)
@@ -411,7 +481,8 @@ const HELP = `Usage: node scripts/simulate-policy.ts DIR [DIR…] [options]
   --dataset FILE      the measurement's dataset, if the report does not name it or it was moved
   --json              the summary as JSON
 
-Replays the measured answers (current variant) through the core's verdict and escalation,
+Replays the measured answers (the current variant, or for a question reworded since
+then the variant that holds today's text) through the core's verdict and escalation,
 with the effective configuration (plugin + user or --config-dir), and prints per lane
 and per escalation the counts on clean diffs and on diffs with at least one problem,
 plus TPR and FPR per rule. No network. Docs: bench/MEASUREMENT.md.`
@@ -458,7 +529,7 @@ export function main(
       const s = simulate({ dir, config: c, dataset: o.dataset })
       return { s, r: summarize(s, lanes) }
     })
-    if (o.json) write(`${JSON.stringify(outputs.map(({ s, r }) => ({ dir: relative(ROOT, s.measurement.dir), config: s.config, warnings: s.warnings, ...r })), null, 2)}\n`)
+    if (o.json) write(`${JSON.stringify(outputs.map(({ s, r }) => ({ dir: relative(ROOT, s.measurement.dir), config: s.config, warnings: s.warnings, variants: s.variants, ...r })), null, 2)}\n`)
     else write(outputs.map(({ s, r }) => renderSimulation(s, r)).join('\n'))
     return EXIT_OK
   } catch (err) {

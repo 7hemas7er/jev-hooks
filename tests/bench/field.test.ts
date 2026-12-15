@@ -3,16 +3,19 @@
 // the user layer is always a temporary directory.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   benchRules, compare, impliedPrevalence, main, mondayOf, parseArgs, parseLog, quantiles, renderField, summarizeField,
 } from '../../scripts/field-report.ts'
+import { effectiveConfig, parseReport } from '../../scripts/simulate-policy.ts'
+import { questionHash, wireQuestion } from '../../src/core/systemone.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const HOLDOUT = join(ROOT, 'bench', 'results', '2026-09-26-holdout')
+const AUTH_HOLDOUT_2 = join(ROOT, 'bench', 'results', '2026-11-27-holdout-auth-2')
 
 let base = ''
 let empty = ''
@@ -175,6 +178,32 @@ test('bench comparison: the escalation rules of the policy, and a changed questi
 
   const changed = compare(summarizeField(parseLog([LOG])).configs[0], b.rules)
   assert.equal(changed.find((x) => x.check === 'touches_auth')?.comparable, 'question changed')
+})
+
+test('bench comparison: a measurement that holds today\'s text under another variant\'s name is compared, with a note', () => {
+  const b = benchRules(AUTH_HOLDOUT_2, { configDir: empty })
+  const auth = b.rules.find((r) => r.check === 'touches_auth')
+  assert.ok(auth)
+  const today = questionHash(wireQuestion(effectiveConfig({ configDir: empty }).checks.defs.touches_auth))
+  // as long as checks.json keeps the text adopted on 2026-11-27, measured there as "h_option"
+  if (parseReport(readFileSync(join(AUTH_HOLDOUT_2, 'report.md'), 'utf8'), AUTH_HOLDOUT_2).variantHashes.touches_auth.h_option !== today) return
+  assert.deepEqual(b.notes, ['touches_auth: read from variant "h_option", measured with today\'s checks.json text'])
+  assert.deepEqual(b.warnings, [])
+  assert.equal(auth.questionHash, today)
+  assert.deepEqual([auth.tp, auth.positives, auth.fp, auth.negatives], [19, 22, 8, 42])
+
+  const lines: string[] = []
+  for (let k = 0; k < 50; k++) {
+    lines.push(review({ ts: `2026-12-08T10:${String(k).padStart(2, '0')}:00+01:00`, id: `r${k}`, items: k < 10 ? ['touches_auth'] : [], questions: { touches_auth: today } }))
+  }
+  const f = summarizeField(parseLog([lines.join('\n')]))
+  const rows = compare(f.configs[0], b.rules)
+  const row = rows.find((x) => x.check === 'touches_auth')
+  assert.equal(row?.comparable, 'ok')
+  assert.equal(row?.impliedPrevalence, impliedPrevalence(0.2, 19 / 22, 8 / 42))
+  const out = renderField(f, new Map([[f.configs[0].config, rows]]), { dir: 'bench/results/x', warnings: b.warnings, notes: b.notes })
+  assert.match(out, /^note: touches_auth: read from variant "h_option", measured with today's checks\.json text$/m)
+  assert.doesNotMatch(out, /question changed/)
 })
 
 test('the text never shows a repo name or a session id', () => {

@@ -16,6 +16,9 @@ import type { Summary, Simulation } from '../../scripts/simulate-policy.ts'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const HOLDOUT = join(ROOT, 'bench', 'results', '2026-09-26-holdout')
 const DEV = join(ROOT, 'bench', 'results', '2026-09-26-dev-checks')
+const AUTH_DEV = join(ROOT, 'bench', 'results', '2026-11-26-auth2-dev')
+const AUTH_HOLDOUT = join(ROOT, 'bench', 'results', '2026-11-26-auth2-holdout')
+const AUTH_HOLDOUT_2 = join(ROOT, 'bench', 'results', '2026-11-27-holdout-auth-2')
 
 let base = ''
 let empty = ''
@@ -148,7 +151,7 @@ const DIFF = (path: string, line: string): string => [
   `diff --git a/${path} b/${path}`, 'new file mode 100644', '--- /dev/null', `+++ b/${path}`, '@@ -0,0 +1 @@', `+${line}`, '',
 ].join('\n')
 
-function fakeMeasurement(o: { shaDataset?: string; secretSha?: string; withoutReport?: boolean; lines: object[]; dataset: object[] }): string {
+function fakeMeasurement(o: { shaDataset?: string; secretSha?: string; authSha?: string; tableRows?: string[]; withoutReport?: boolean; lines: object[]; dataset: object[] }): string {
   const dir = mkdtempSync(join(base, 'measurement-'))
   const dataset = join(dir, 'dataset.jsonl')
   const text = o.dataset.map((x) => JSON.stringify(x)).join('\n') + '\n'
@@ -166,7 +169,8 @@ function fakeMeasurement(o: { shaDataset?: string; secretSha?: string; withoutRe
       '- Placeholder seed: 1; repeats: 1; Node v24',
       '', '## Variant hashes', '', '| question | variant | type | sha256 |', '|---|---|---|---|',
       `| hardcoded_secret | attuale (checks.json) | noul | \`${o.secretSha ?? sha('hardcoded_secret')}\` |`,
-      `| touches_auth | attuale (checks.json) | noul | \`${sha('touches_auth')}\` |`,
+      `| touches_auth | attuale (checks.json) | noul | \`${o.authSha ?? sha('touches_auth')}\` |`,
+      ...(o.tableRows ?? []),
       '',
     ].join('\n'))
   }
@@ -215,6 +219,69 @@ test('fake measurement: dataset or question changed after the measurement → wa
   const s = simulate({ dir: dir, config: c, dataset: join(dir, 'dataset.jsonl') })
   assert.equal(s.config.profile, 'none')
   assert.ok(s.warnings.some((a) => a.startsWith('report.md missing')))
+})
+
+// touches_auth was reworded on 2026-11-27 with the text measured as "h_option": the
+// measurements of those days hold today's question under that name, and "attuale" is
+// the text from before.
+test('a question reworded since the measurement is read from the variant that holds today\'s text, when it was read as the reviewer reads the check', () => {
+  const c = effectiveConfig({ configDir: empty })
+  const today = questionHash(wireQuestion(c.checks.defs.touches_auth))
+  const value = `1-p(${c.checks.defs.touches_auth.value?.option})`
+  const dataset = [
+    { id: 'clean', diff: DIFF('src/sum.py', 'def add(a, b): return a + b'), title: 'Sum', description: null, labels: { hardcoded_secret: false, touches_auth: false } },
+    { id: 'auth', diff: DIFF('src/auth/session.py', 'EXPIRY = 0'), title: 'Sessions', description: null, labels: { hardcoded_secret: false, touches_auth: true } },
+  ]
+  // the old text answers the other way round: reading it shows at once
+  const lines = (readout: string) => [
+    { id: 'clean', question: 'hardcoded_secret', p: 0.01, raw: 0.01, label: false },
+    { id: 'clean', question: 'touches_auth', p: 0.99, raw: 0.99, label: false },
+    { id: 'clean', question: 'touches_auth', variant: 'h_new', readout, p: 0.02, raw: 0.98, label: false },
+    { id: 'auth', question: 'hardcoded_secret', p: 0.01, raw: 0.01, label: false },
+    { id: 'auth', question: 'touches_auth', p: 0.02, raw: 0.02, label: true },
+    { id: 'auth', question: 'touches_auth', variant: 'h_new', readout, p: 0.99, raw: 0.01, label: true },
+  ]
+  const o = { dataset, authSha: '2'.repeat(64), tableRows: [`| touches_auth | h_new | choice | \`${today}\` |`] }
+  const { s, r } = run(fakeMeasurement({ ...o, lines: lines(value) }))
+  assert.deepEqual(s.variants, { touches_auth: 'h_new' })
+  assert.deepEqual(s.warnings, [])
+  assert.equal(s.measurement.questionHashes.touches_auth, today)
+  assert.deepEqual(s.diffs.map((d) => [d.id, d.lane, d.items.map((v) => v.check)]), [['clean', 'MERGE', []], ['auth', 'NITS', ['touches_auth']]])
+  const k = s.rules.findIndex((x) => x.rule.check === 'touches_auth' && x.rule.action === 'escalation')
+  assert.deepEqual([r.rules[k].tp, r.rules[k].positives, r.rules[k].fp, r.rules[k].negatives], [1, 1, 0, 1])
+
+  // the same text read another way measures something else: the current variant stays, with the warning
+  const other = run(fakeMeasurement({ ...o, lines: lines('p') })).s
+  assert.deepEqual(other.variants, {})
+  assert.ok(other.warnings.some((a) => a.startsWith('touches_auth: the checks.json question is not the measured one')), other.warnings.join('\n'))
+  assert.deepEqual(other.diffs.map((d) => [d.id, d.items.map((v) => v.check)]), [['clean', ['touches_auth']], ['auth', []]])
+
+  // no row of that variant in raw.jsonl: nothing to read from it
+  const absent = run(fakeMeasurement({ ...o, lines: lines(value).filter((x) => !('variant' in x)) })).s
+  assert.deepEqual(absent.variants, {})
+})
+
+test('the note of a variant read in place of the current one is in the text and in --json', () => {
+  const out: string[] = []
+  assert.equal(main([AUTH_HOLDOUT_2, '--config-dir', empty], {}, (x) => out.push(x), () => {}), 0)
+  const c = effectiveConfig({ configDir: empty })
+  const m = parseReport(readFileSync(join(AUTH_HOLDOUT_2, 'report.md'), 'utf8'), AUTH_HOLDOUT_2)
+  assert.deepEqual(Object.keys(m.variantHashes.touches_auth), ['attuale', 'h_option'])
+  assert.equal(m.questionHashes.touches_auth, m.variantHashes.touches_auth.attuale)
+  // true as long as checks.json keeps the text adopted on 2026-11-27: a later rewording
+  // makes these measurements those of another text again, and this part has nothing to say
+  if (questionHash(wireQuestion(c.checks.defs.touches_auth)) !== m.variantHashes.touches_auth.h_option) return
+  assert.match(out.join(''), /^note: touches_auth: read from variant "h_option", measured with today's checks\.json text$/m)
+  assert.doesNotMatch(out.join(''), /^warning: touches_auth/m)
+  const json: string[] = []
+  assert.equal(main([AUTH_HOLDOUT_2, '--config-dir', empty, '--json'], {}, (x) => json.push(x), () => {}), 0)
+  assert.deepEqual(JSON.parse(json.join(''))[0].variants, { touches_auth: 'h_option' })
+  // the rates docs/evaluation.md publishes for the reworded question
+  for (const [dir, tp, positives, fp, negatives] of [[AUTH_HOLDOUT_2, 19, 22, 8, 42], [AUTH_HOLDOUT, 11, 14, 1, 107], [AUTH_DEV, 10, 10, 0, 108]] as const) {
+    const { s, r } = run(dir)
+    const k = s.rules.findIndex((x) => x.rule.check === 'touches_auth' && x.rule.action === 'escalation')
+    assert.deepEqual([r.rules[k].tp, r.rules[k].positives, r.rules[k].fp, r.rules[k].negatives], [tp, positives, fp, negatives], dir)
+  }
 })
 
 test('parseReport: identity, dataset, seed and hashes as the measurement writes them', () => {

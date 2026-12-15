@@ -254,6 +254,19 @@ Each cell is positives caught · false alarms. The fresh real commits are few, a
 (tool settings that sound like access control), so its gain is the optimistic end. The
 real commits are public or this repository's; only counts are published.
 
+**In the field the rule fires far more often than on the general bench sets.** From the
+plugin's log of two machines, 2026-12-05 to 2026-12-15 (`scripts/field-report.ts`, fresh
+reviews, counts only): 45 of 230 and 19 of 66 reviews escalated on `touches_auth`, 19.6%
+and 28.8%. With the rates of the general holdout (TPR 0.79, FPR 0.009) one commit in
+four, or one in three, would have to touch access control; with those of
+`holdout-auth-2`, whose negatives were written to be hard (FPR 0.19), under 1% and 15%.
+The rate grows with the size of the commit, as it did for `weakens_tests` and
+`hardcoded_secret`, because the value of a commit is the maximum over its chunks and
+the bench diffs are one chunk each: on the larger log since the rewording (488 distinct
+diffs, 92 escalated), 5 of 138 reviews of one or two requests, 10 of 119 of three or
+four, 38 of 125 of five to eight, 39 of 106 above. The log holds no diff, so these
+commits are not labelled: how many of the escalations are right is not known.
+
 ## Calibration
 
 The Spark's profile (`spark-bf16-2026-09`) is calibrated since 2026-09-30:
@@ -269,6 +282,7 @@ and adopted it where it lowers the log-loss of the holdout measurement
 | `breaks_api` | 0.60 | −1.99 | 0.410 → 0.221 | adopted |
 | `adds_tests` (missing tests) | 0.51 | 1.09 | 0.429 → 0.328 | adopted |
 | `touches_auth` | 0.35 | −1.05 | 0.237 → 0.160 | adopted, dropped on 2026-11-27 with the new text |
+| `touches_auth`, text of 2026-11-27 | | | 0.083 → 0.086 | kept raw: worse on the holdout (`2026-12-15-calibration-auth`) |
 | `data_migration` | 0.52 | −1.98 | 0.152 → 0.066 | adopted |
 | `weakens_tests` | 0.52 | −2.57 | 0.144 → 0.096 | adopted |
 | `debug_leftovers` | 0.65 | −1.55 | 0.132 → 0.104 | adopted |
@@ -289,7 +303,9 @@ it. Every slope is below 1: rizzo is overconfident, and the fit pulls its 0.99s 
   (`tests/bench/simulate.test.ts`): same lane, rules and escalation items. What changes
   is what is shown: the calibrated value, next to the threshold and band moved through
   the same fit. `injection_risk`'s 0.99 is shown as 0.22 (`touches_auth`'s 0.70 was shown
-  as 0.32 until its text changed on 2026-11-27: the new one is not fitted). Choosing thresholds on the calibrated scale is a decision of its own, taken
+  as 0.32 until its text changed on 2026-11-27: the fit of the new one, on
+`2026-11-26-auth2-dev` and `2026-11-26-auth2-holdout`, does not lower the holdout's
+log-loss, so it stays raw). Choosing thresholds on the calibrated scale is a decision of its own, taken
   rule by rule (2026-10-01): a uniform calibrated 0.5 would lose positives on
   `injection_risk` (holdout 10/12 → 7/12), `weakens_tests` (12/12 → 9/12) and
   `debug_leftovers` (10/11 → 7/11). Only `data_migration` moved, from 0.20 raw to 0.76
