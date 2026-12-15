@@ -23,7 +23,9 @@ a release is a separate `chore(release): X.Y.Z` commit.
   to 0.086, so the question keeps its raw value and `calibration.json` does not change.
 - `docs/evaluation.md`: how often `touches_auth` escalates on real commits since the
   rewording (19.6% and 28.8% of the fresh reviews on two machines), next to the bench
-  rates, and how the rate grows with the number of chunks. Not labelled.
+  rates, and how the rate grows with the number of chunks. A sample joined to its
+  commits and labelled by the written definition: 35 of 55 escalations change access
+  control, 3 of 30 reviews the rule left alone do. No threshold changes.
 
 ## 0.26.0 — 2026-12-04
 

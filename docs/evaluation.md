@@ -264,8 +264,29 @@ The rate grows with the size of the commit, as it did for `weakens_tests` and
 `hardcoded_secret`, because the value of a commit is the maximum over its chunks and
 the bench diffs are one chunk each: on the larger log since the rewording (488 distinct
 diffs, 92 escalated), 5 of 138 reviews of one or two requests, 10 of 119 of three or
-four, 38 of 125 of five to eight, 39 of 106 above. The log holds no diff, so these
-commits are not labelled: how many of the escalations are right is not known.
+four, 38 of 125 of five to eight, 39 of 106 above.
+
+The log holds no diff, so a sample was joined to its commits by the sha256 of the diff
+and labelled (2026-12-15, rules written before any diff was read): every escalated
+review of one machine and, of the other, up to 6 per repository, mixed with reviews the
+rule did not escalate, under opaque ids and without scores. Two labellers applied the
+definition of `bench/README.md` independently and agreed on 82 of 85 rows; a third
+decided the other 3.
+
+| | escalated, right by the definition | not escalated, yet a yes |
+|---|---|---|
+| first machine | 22 of 29 | 2 of 10 |
+| second machine, 9 repositories | 13 of 26 | 1 of 20 |
+
+So most of the field rate is work on access control in those repositories (scope rules,
+permission middleware, token checks), which is what the general bench rates imply. The
+20 wrong ones are screens and help texts, commits of tests only, routes added inside a
+group that is already protected (a No in the definition), and rate limits around a
+check that does not change. By raw value the escalations at 0.99 or more are right 27
+times in 32, those from 0.95 to 0.99 6 in 12, those below 0.95 2 in 11. The threshold
+stays at 0.845: at 0.95 the bench sets lose 3 of their 46 positives, and a threshold
+read off this sample would have to be confirmed on commits it has not seen. Only counts
+are published; the commits are private.
 
 ## Calibration
 
