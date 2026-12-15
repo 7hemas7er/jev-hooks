@@ -19,7 +19,11 @@ gave function hooks; `hooks/register.ts` only carries data between Claude Code a
 them. The last two commands need the `claude` CLI, so CI does not run them.
 `claude plugin test` takes a plugin root and cannot set options, so
 `scripts/test-cc.ts` runs it on a temporary copy of the plugin with the router on;
-without the CLI it says so and exits 0.
+without the CLI it says so and exits 0. Since Claude Code 2.1.323 `claude plugin
+validate` type-checks every `.ts` file it finds, with its own options and without
+Node's types, and prints each finding as a warning (about 2000 on 2.1.347, nearly all
+in the Node scripts and the tests): the result to read is "passed with warnings", and
+`--strict` would turn them into a failure.
 
 Try the reviewer on the demo diffs (secrets and injection phrases are composed at run
 time, so none of them sits in the repo):
