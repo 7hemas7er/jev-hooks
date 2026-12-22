@@ -5,6 +5,10 @@ a release is a separate `chore(release): X.Y.Z` commit.
 
 ## Unreleased
 
+## 0.26.1 — 2026-12-22
+
+The effort router and the subagent router work in Opus 5.6 sessions.
+
 ### Added
 
 - The effort router and the subagent router also work in Opus 5.6 sessions
