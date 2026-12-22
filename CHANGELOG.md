@@ -5,6 +5,16 @@ a release is a separate `chore(release): X.Y.Z` commit.
 
 ## Unreleased
 
+### Added
+
+- The effort router and the subagent router also work in Opus 5.6 sessions
+  (`only_models` and `from_models` gain `opus-5-6`). Its turns were never routed, and
+  on one machine it had become three quarters of a day's main-loop requests. No live
+  run this time (`docs/limitations.md`): the API's documentation lists the model among
+  those where a per-message change of effort keeps the prompt cache, and in the
+  transcripts of real sessions each of the five changes of effort on Opus 5.6 read the
+  previous request from the cache.
+
 ### Fixed
 
 - `scripts/simulate-policy.ts`, `scripts/field-report.ts --bench` and

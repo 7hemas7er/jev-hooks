@@ -78,6 +78,16 @@
   `medium`: the run can see a cleared cache. One short session, a prefix of 26,000
   tokens; the answers' quality at a lower effort was not measured, on Fable as on the
   other models.
+  Opus 5.6 (2026-12-22, Claude Code 2.1.353 to 2.1.355) has had no run of its own. It
+  is in `only_models` on two grounds. The API's page on
+  [per-message effort](https://platform.claude.com/docs/en/build-with-claude/effort-per-message)
+  lists `claude-opus-5-6` among the models where a change of effort keeps the cache.
+  And the transcripts of real sessions on two machines agree: each of the 790
+  main-loop requests on Opus 5.6 carries a per-turn effort, as on Opus 5.5 and unlike
+  Opus 4.8, and in the five places where the effort changed between two requests of a
+  session (changed by the session, not by the router, which did not list the model)
+  the second request read at least 0.9 of the first one's prompt from the cache. Five
+  changes are few; the cache guard watches the rest.
 - **Quality at the lowered effort is not shown.** A pilot on 2026-12-15 ran six tasks
   on Opus 5.5 twice, once at the session's `xhigh` and once with the effort the router
   would set (`medium` for two questions about this code base and two small edits,
