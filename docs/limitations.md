@@ -88,6 +88,14 @@
   session (changed by the session, not by the router, which did not list the model)
   the second request read at least 0.9 of the first one's prompt from the cache. Five
   changes are few; the cache guard watches the rest.
+  Sonnet 5.6 (2026-12-27) is in `only_models` on less. The same page lists
+  `claude-sonnet-5-6`, and each of its 546 main-loop requests in the transcripts of
+  the same two machines carries a per-turn effort, but in none of those sessions did
+  the effort change between two requests: nothing here has yet shown the cache
+  surviving a change on this model. The first session the router lowers is that
+  check, and the cache guard turns the router off for the session if it fails. By the
+  same day the changes of effort seen on Opus 5.6 had grown to 26, each read from the
+  cache.
 - **Quality at the lowered effort is not shown.** A pilot on 2026-12-15 ran six tasks
   on Opus 5.5 twice, once at the session's `xhigh` and once with the effort the router
   would set (`medium` for two questions about this code base and two small edits,

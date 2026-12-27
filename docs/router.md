@@ -38,12 +38,12 @@ you press Enter
   Function hooks are early access: their API can change between Claude Code releases
   without notice; the router was written against 2.1.283 and checked live on 2.1.283
   and 2.1.284 ([Limitations](limitations.md)).
-- **Opus 5.5, Opus 5.6, Fable 5.1, Fable 5.2 or Sonnet 5.5, and the per-turn-control
-  beta on your account.** Only with both does a change of effort keep the prompt cache. Without the
+- **Opus 5.5, Opus 5.6, Fable 5.1, Fable 5.2, Sonnet 5.5 or Sonnet 5.6, and the
+  per-turn-control beta on your account.** Only with both does a change of effort keep the prompt cache. Without the
   beta, or after Claude Code drops it until `/clear` or `/compact`, every change of
   effort empties the cache and the turn pays for the whole context again. The plugin
-  can check the model (`only_models`: `opus-5-5`, `opus-5-6`, `fable-5-1`, `fable-5-2` and
-  `sonnet-5-5`, matched case-insensitively inside the model id) but cannot see the beta. That is why the router is opt-in, and why it
+  can check the model (`only_models`: `opus-5-5`, `opus-5-6`, `fable-5-1`, `fable-5-2`,
+  `sonnet-5-5` and `sonnet-5-6`, matched case-insensitively inside the model id) but cannot see the beta. That is why the router is opt-in, and why it
   watches the cache itself ([The cache guard](#the-cache-guard)).
 - **A backend**: `router_url`, or `review_url` when it is empty
   ([Which backend](#which-backend)).

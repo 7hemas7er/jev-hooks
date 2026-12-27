@@ -5,6 +5,15 @@ a release is a separate `chore(release): X.Y.Z` commit.
 
 ## Unreleased
 
+### Added
+
+- The effort router and the subagent router also work in Sonnet 5.6 sessions
+  (`only_models` and `from_models` gain `sonnet-5-6`). No live run
+  (`docs/limitations.md`): the API's documentation lists the model among those where a
+  per-message change of effort keeps the prompt cache, and its requests in the
+  transcripts of real sessions carry a per-turn effort, but none of those sessions
+  changed effort, so the cache guard is what protects the first ones.
+
 ## 0.26.1 — 2026-12-22
 
 The effort router and the subagent router work in Opus 5.6 sessions.

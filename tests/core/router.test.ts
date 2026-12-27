@@ -831,7 +831,7 @@ test('effort arithmetic: steps clamped to the scale, max and min', () => {
 })
 
 test('modelAllowed: a case-insensitive substring of only_models', () => {
-  for (const m of ['claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-opus-5-6', 'claude-opus-5-6[1m]', 'CLAUDE-FABLE-5-1', 'fable-5-1-20260901', 'claude-fable-5-2', 'claude-sonnet-5-5']) assert.equal(modelAllowed(CFG, m), true, m)
+  for (const m of ['claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-opus-5-6', 'claude-opus-5-6[1m]', 'CLAUDE-FABLE-5-1', 'fable-5-1-20260901', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-sonnet-5-6']) assert.equal(modelAllowed(CFG, m), true, m)
   for (const m of ['claude-sonnet-5', 'claude-sonnet-4-6', 'claude-opus-5-1', 'claude-opus-4-5', '', undefined as never]) assert.equal(modelAllowed(CFG, m), false, String(m))
 })
 
@@ -889,6 +889,7 @@ const rows: Row[] = [
   ['Opus 5.6', cls('question'), { model: 'claude-opus-5-6', effort: 'xhigh' }, {}, 'medium', /^question/],
   // Opus 5.6 sessions also run at max: two steps down from there is high
   ['Opus 5.6 at max', cls('question'), { model: 'claude-opus-5-6', effort: 'max' }, {}, 'high', /^question/],
+  ['Sonnet 5.6', cls('question'), { model: 'claude-sonnet-5-6', effort: 'high' }, {}, 'low', /^question/],
   ['under min_top_probability', cls('question', { p: 0.29 }), { model: OPUS, effort: 'high' }, {}, undefined, /^uncertain classification \(question 0\.29 < 0\.30\)$/],
   ['at min_top_probability', cls('question', { p: 0.3 }), { model: OPUS, effort: 'high' }, {}, 'low', /^question 0\.30: -2 → low$/],
   ['the floor question missing', cls('question', { missing: ['risky_irreversible'] }), { model: OPUS, effort: 'high' }, {}, undefined, /^incomplete classification \(missing: risky_irreversible\)$/],
